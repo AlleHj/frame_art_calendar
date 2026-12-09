@@ -1,0 +1,20 @@
+refresh:
+  target:
+    entity:
+      integration: frame_art_calendar
+  fields:
+    entry_id:
+      required: false
+      example: "01JFA8B2C3D4E5F6G7H8J9K0"
+      selector:
+        text:
+    force:
+      required: false
+      default: true
+      selector:
+        boolean:
+    force_art_mode:
+      required: false
+      default: false
+      selector:
+        boolean:
