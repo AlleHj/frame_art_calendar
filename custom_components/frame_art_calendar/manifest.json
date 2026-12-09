@@ -5,14 +5,17 @@
     "@AlleHj"
   ],
   "config_flow": true,
-  "dependencies": [
-  ],
+  "dependencies": [],
   "documentation": "https://github.com/AlleHj/frame_art_calendar",
+  "integration_type": "device",
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/AlleHj/frame_art_calendar/issues",
   "loggers": [
-    "custom_components.frame_art_calendar"
+    "custom_components.frame_art_calendar",
+    "samsungframetv"
   ],
-  "requirements": [],
+  "requirements": [
+    "samsungframetv[async]>=4.0.0"
+  ],
   "version": "0.0.0"
 }

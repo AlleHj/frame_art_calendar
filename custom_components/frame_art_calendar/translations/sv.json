@@ -1,0 +1,284 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Anslut Samsung The Frame",
+        "description": "Kontrollera att TV:n är påslagen och redo att godkänna parningsfrågan på skärmen.",
+        "data": {
+          "name": "Visningsnamn",
+          "host": "TV:ns IP-adress eller värdnamn",
+          "port": "Nätverksport för konstläge",
+          "resolution": "Skärmupplösning",
+          "theme": "Konsttema",
+          "mac_address": "MAC-adress (valfri)",
+          "tv_media_player_entity": "Mediaspelarentitet för TV:n (valfri)"
+        },
+        "data_description": {
+          "host": "Lokal IP-adress till din Samsung The Frame-TV (t.ex. 192.168.1.124).",
+          "resolution": "Välj 1920×1080 för 32-tumsmodeller eller 3840×2160 för 43–85-tumsmodeller.",
+          "tv_media_player_entity": "Används som sekundär kontroll för att se när TV:n är helt avstängd."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Kunde inte ansluta till TV:n. Kontrollera att TV:n är påslagen och nåbar på nätverket.",
+      "pairing_rejected": "Parningen nekades eller tog för lång tid på TV-skärmen.",
+      "art_mode_not_supported": "Den anslutna TV:n stöder inte konstläge på Samsung The Frame.",
+      "already_configured": "Denna TV-adress används redan av en annan Väggkalender-instans.",
+      "unknown": "Ett oväntat fel inträffade vid anslutning till TV:n."
+    },
+    "abort": {
+      "already_configured": "Denna Samsung The Frame-TV är redan konfigurerad."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Konfigurera Väggkalender",
+        "description": "Välj vilken inställningsdel du vill uppdatera för denna TV.",
+        "menu_options": {
+          "tv_settings": "TV-anslutning & skärmupplösning",
+          "calendars": "Kalendrar & färgsättning",
+          "sensors": "Klimat, väder & namnsdagar",
+          "energy": "Elförbrukning, elpris & kostnad",
+          "appearance": "Grafisk stil & uppdateringsintervall"
+        }
+      },
+      "tv_settings": {
+        "title": "TV-anslutning & skärmupplösning",
+        "description": "Ändra mål-TV (IP-adress), skärmupplösning eller digital passepartout utan att förlora dina kalender- och färgval.",
+        "data": {
+          "host": "TV:ns IP-adress eller värdnamn",
+          "port": "Nätverksport för konstläge",
+          "resolution": "Skärmupplösning",
+          "matte": "Digital passepartout (ram)",
+          "mac_address": "MAC-adress (valfri)",
+          "tv_media_player_entity": "Mediaspelarentitet för TV:n (valfri)"
+        },
+        "data_description": {
+          "host": "Vid byte av IP-adress görs ny parningskontroll och bildhistoriken för den nya TV:n hålls isolerad.",
+          "matte": "Välj Ingen för att låta väggkalendern fylla 100 % av skärmytan.",
+          "tv_media_player_entity": "Valfri mediaspelarentitet för att hoppa över uppladdning när TV:n är avstängd."
+        }
+      },
+      "calendars": {
+        "title": "Välj kalendrar",
+        "description": "Välj vilka kalendrar i Home Assistant som ska ingå i den 7-dagars rullande familjevyn.",
+        "data": {
+          "calendars": "Kalendrar"
+        }
+      },
+      "calendar_detail": {
+        "title": "Kalenderstil ({current_index} av {total_count})",
+        "description": "Ange visningsnamn och skandinavisk accentfärg för {calendar_entity}.",
+        "data": {
+          "label": "Visningsnamn / kort etikett",
+          "color": "Accentfärg",
+          "show_in_legend": "Visa som egen personrad till vänster (avmarkera för helgdagar i dagshuvudet)"
+        }
+      },
+      "sensors": {
+        "title": "Klimat, väder & namnsdagar",
+        "description": "Samtliga fält är valfria. Välj en kalenderentitet som prenumererar på namnsdagar samt valfria temperatur- och väderentiteter med egna visningsnamn.",
+        "data": {
+          "nameday_entity": "Kalender för namnsdagar",
+          "outdoor_temp_entity": "Sensor för utetemperatur",
+          "outdoor_temp_label": "Visningsnamn för utetemperatur",
+          "weather_entity": "Väderentitet (valfri ikon intill utetemperatur)",
+          "indoor_temp_entity": "Sensor för innetemperatur",
+          "indoor_temp_label": "Visningsnamn för innetemperatur"
+        }
+      },
+      "energy": {
+        "title": "Elförbrukning, elpris & kostnad",
+        "description": "Samtliga fält är valfria. Välj sensorer och valfritt visningsnamn för varje mätvärde. Realtidsel visas i den övre raden och köpt el/kostnad samlas i den arkitektoniska elöversiktspanelen under.",
+        "data": {
+          "house_power_entity": "Sensor för husets effekt nu (W eller kW)",
+          "house_power_label": "Visningsnamn för husets effekt nu",
+          "spot_price_entity": "Sensor för elspotpris",
+          "spot_price_label": "Visningsnamn för elspotpris",
+          "energy_today_entity": "Sensor för köpt el idag (kWh eller Wh)",
+          "energy_today_label": "Visningsnamn för köpt el idag",
+          "cost_today_entity": "Sensor för kostnad köpt el idag (kr eller SEK)",
+          "cost_today_label": "Visningsnamn för kostnad köpt el idag",
+          "energy_month_entity": "Sensor för köpt el denna månad (kWh eller Wh)",
+          "energy_month_label": "Visningsnamn för köpt el denna månad"
+        },
+        "data_description": {
+          "house_power_entity": "Omvandlas automatiskt från W eller kW till kW (t.ex. 2,4 kW).",
+          "energy_today_entity": "Omvandlas automatiskt till kWh i elöversiktspanelen (t.ex. 18,4 kWh).",
+          "cost_today_entity": "Visas i svenska kronor i elöversiktspanelen (t.ex. 34,50 kr).",
+          "energy_month_entity": "Omvandlas automatiskt till kWh i elöversiktspanelen (t.ex. 412,6 kWh)."
+        }
+      },
+      "appearance": {
+        "title": "Grafisk stil & uppdateringsintervall",
+        "description": "Anpassa konsttema, textstorlek och hur ofta väggkalendern synkroniseras i bakgrunden.",
+        "data": {
+          "theme": "Konsttema",
+          "font_scale": "Textstorlek",
+          "refresh_interval_minutes": "Uppdateringsintervall (minuter)",
+          "show_week_numbers": "Visa veckonummer i sidhuvudet",
+          "max_events_per_day": "Max antal synliga händelser per ruta",
+          "seasonal_santa": "Juldetalj: Smygande hustomte"
+        },
+        "data_description": {
+          "seasonal_santa": "Låter en liten skandinavisk hustomte med lykta och kälke vandra längs sidhuvudets horisontlinje från morgon till kväll utan extra skärmblinkningar."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Kunde inte ansluta till den angivna TV:n. Kontrollera att TV:n är påslagen och nåbar på nätverket.",
+      "pairing_rejected": "Parningen nekades eller tog för lång tid på TV-skärmen.",
+      "art_mode_not_supported": "Den valda TV:n stöder inte konstläge på Samsung The Frame.",
+      "already_configured": "En annan Väggkalender-instans använder redan denna TV-adress.",
+      "unknown": "Ett oväntat fel inträffade vid kontroll av TV-anslutningen."
+    }
+  },
+  "selector": {
+    "resolution": {
+      "options": {
+        "1920x1080": "1920×1080 Full HD (32 tum)",
+        "3840x2160": "3840×2160 4K UHD (43–85 tum)"
+      }
+    },
+    "matte": {
+      "options": {
+        "none": "Ingen (hela skärmytan)",
+        "modern_warm": "Modern varm",
+        "modern_apricot": "Modern aprikos",
+        "modern_polar": "Modern polar",
+        "flexible_warm": "Flexibel varm",
+        "flexible_polar": "Flexibel polar",
+        "shadowbox_warm": "Skuggram varm",
+        "shadowbox_polar": "Skuggram polar"
+      }
+    },
+    "theme": {
+      "options": {
+        "nordic_linen": "Nordiskt linne (varmt konstpapper)",
+        "gallery_white": "Gallerivitt (krispigt galleritryck)",
+        "warm_sand": "Varm sand (mjuk kvällston)",
+        "charcoal_canvas": "Mörk kolduk (matt mörkt konsttryck)"
+      }
+    },
+    "font_scale": {
+      "options": {
+        "compact": "Kompakt (0,9×)",
+        "normal": "Normal (1,0×)",
+        "large": "Stor (1,15×)"
+      }
+    },
+    "seasonal_santa": {
+      "options": {
+        "december": "Automatiskt i december (standard)",
+        "always": "Alltid synlig (året runt)",
+        "off": "Avstängd"
+      }
+    }
+  },
+  "entity": {
+    "button": {
+      "refresh": {
+        "name": "Uppdatera"
+      }
+    },
+    "switch": {
+      "auto_sync": {
+        "name": "Autosynk"
+      },
+      "art_mode": {
+        "name": "Konstläge"
+      }
+    },
+    "sensor": {
+      "status": {
+        "name": "Status",
+        "state": {
+          "synced": "Synkroniserad",
+          "tv_watching_skipped": "TV-tittande (väntar)",
+          "tv_offline": "TV avstängd",
+          "paused": "Pausad",
+          "error": "Fel"
+        },
+        "state_attributes": {
+          "target_host": {
+            "name": "TV-adress"
+          },
+          "resolution": {
+            "name": "Skärmupplösning"
+          },
+          "theme": {
+            "name": "Konsttema",
+            "state": {
+              "nordic_linen": "Nordiskt linne",
+              "gallery_white": "Gallerivitt",
+              "warm_sand": "Varm sand",
+              "charcoal_canvas": "Mörk kolduk"
+            }
+          },
+          "matte": {
+            "name": "Passepartout",
+            "state": {
+              "none": "Ingen",
+              "modern_warm": "Modern varm",
+              "modern_apricot": "Modern aprikos",
+              "modern_polar": "Modern polar",
+              "flexible_warm": "Flexibel varm",
+              "flexible_polar": "Flexibel polar",
+              "shadowbox_warm": "Skuggram varm",
+              "shadowbox_polar": "Skuggram polar"
+            }
+          },
+          "nameday_today": {
+            "name": "Dagens namnsdag"
+          },
+          "last_pushed_at": {
+            "name": "Senast skickad till TV"
+          },
+          "active_content_id": {
+            "name": "Aktivt bild-ID"
+          },
+          "event_count": {
+            "name": "Antal händelser (7 dagar)"
+          },
+          "pending_push": {
+            "name": "Väntar på sändning",
+            "state": {
+              "true": "Ja",
+              "false": "Nej"
+            }
+          },
+          "last_error": {
+            "name": "Senaste fel"
+          }
+        }
+      }
+    },
+    "image": {
+      "preview": {
+        "name": "Förhandsgranskning"
+      }
+    }
+  },
+  "services": {
+    "refresh": {
+      "name": "Uppdatera väggkalender",
+      "description": "Renderar om 7-dagarskalendern på svenska och skickar konsttrycket till vald Samsung The Frame-TV.",
+      "fields": {
+        "entry_id": {
+          "name": "Konfigurations-ID",
+          "description": "Valfritt konfigurations-ID för Väggkalender. Om både mål och konfigurations-ID utelämnas uppdateras alla instanser."
+        },
+        "force": {
+          "name": "Tvinga uppladdning",
+          "description": "Laddar upp en ny bild till TV:n även om kalenderinnehållet är oförändrat."
+        },
+        "force_art_mode": {
+          "name": "Tvinga konstläge",
+          "description": "Växlar TV:n till konstläge innan bilden visas om TV:n är påslagen."
+        }
+      }
+    }
+  }
+}
