@@ -23,15 +23,13 @@ from homeassistant.components.switch import (
     SERVICE_TURN_ON,
 )
 from homeassistant.const import ATTR_ENTITY_ID, STATE_OFF, STATE_ON
-from homeassistant.core import HomeAssistant, ServiceCall, State, SupportsResponse
+from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import restore_state as rs
 from homeassistant.util import dt as dt_util
 from PIL import Image
-from pytest_homeassistant_custom_component.common import (
-    MockConfigEntry,
-    mock_restore_cache,
-)
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.frame_art_calendar.const import (
     CONF_HOST,
@@ -222,7 +220,7 @@ async def test_all_five_entities_and_device_registration(
 async def test_auto_sync_switch_restores_paused_state_on_restart(
     hass: HomeAssistant,
 ) -> None:
-    """Verifierar att RestoreEntity återställer pausat läge på autosynk-switchen."""
+    """Verifierar att RestoreEntity sparar och återställer pausat läge över omstart."""
     entry = MockConfigEntry(
         domain=DOMAIN,
         entry_id="entry_restore_test",
@@ -237,25 +235,45 @@ async def test_auto_sync_switch_restores_paused_state_on_restart(
     )
     entry.add_to_hass(hass)
 
-    # Förregistrera entiteten i registret så att vi vet dess exakta entity_id för restore
-    ent_reg = er.async_get(hass)
-    reg_entry = ent_reg.async_get_or_create(
-        SWITCH_DOMAIN,
-        DOMAIN,
-        "entry_restore_test_auto_sync",
-        config_entry=entry,
-        suggested_object_id="vaggkalender_hall_autosynk",
-    )
-    mock_restore_cache(hass, [State(reg_entry.entity_id, STATE_OFF)])
-
     with patch(
         "custom_components.frame_art_calendar.tv_client._create_art_client",
         side_effect=lambda h, p, t: FakeArtClient(h, p, t),
     ):
+        # 1. Starta integrationen och slå av Autosynk-switchen (pausa synk)
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
 
-        sw_state = hass.states.get(reg_entry.entity_id)
+        ent_reg = er.async_get(hass)
+        auto_sw_id = ent_reg.async_get_entity_id(
+            SWITCH_DOMAIN,
+            DOMAIN,
+            "entry_restore_test_auto_sync",
+        )
+        assert auto_sw_id is not None
+        assert hass.states.get(auto_sw_id).state == STATE_ON
+
+        await hass.services.async_call(
+            SWITCH_DOMAIN,
+            SERVICE_TURN_OFF,
+            {ATTR_ENTITY_ID: auto_sw_id},
+            blocking=True,
+        )
+        assert hass.states.get(auto_sw_id).state == STATE_OFF
+        assert entry.runtime_data.coordinator.auto_sync_enabled is False
+
+        # 2. Simulera nedstängning av Home Assistant: spara RestoreState till storage,
+        #    ladda ur integrationen och läs in RestoreStateData på nytt från storage.
+        restore_data = rs.async_get(hass)
+        await restore_data.async_dump_states()
+        assert await hass.config_entries.async_unload(entry.entry_id)
+        await hass.async_block_till_done()
+        await restore_data.async_load()
+
+        # 3. Starta integrationen igen (ny koordinator har default auto_sync=True innan restore)
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+        sw_state = hass.states.get(auto_sw_id)
         assert sw_state is not None
         assert sw_state.state == STATE_OFF
         assert entry.runtime_data.coordinator.auto_sync_enabled is False
