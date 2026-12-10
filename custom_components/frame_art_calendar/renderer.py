@@ -1,4 +1,4 @@
-# Version: 2026-12-09 - Horisontell A-Ö-familjematris i 4x-supersamplad Pillow-designmotor
+# Version: 2026-12-10 - Horisontell A-Ö-familjematris utan hörnetikett i 4x-supersamplad Pillow-motor
 """Skalbar, 4x-supersamplad Pillow-renderingsmotor för Väggkalender i horisontell matris."""
 
 from __future__ import annotations
@@ -2015,27 +2015,7 @@ def render_calendar_image(payload: CalendarRenderPayload) -> bytes:
         prev_month = day_col.target_date.month
         col_cursor += this_w + col_gap
 
-    # 2. Rubrik ovanför vänstra namnkolumnen
-    corner_font = _load_font(FONT_SANS_BOLD, round(11 * scale))
-    corner_txt = "KALENDRAR (A–Ö)"
-    draw.text(
-        (content_left + round(14 * scale), grid_top + round(36 * scale)),
-        corner_txt,
-        fill=theme.text_muted,
-        font=corner_font,
-    )
-    draw.line(
-        (
-            content_left + round(8 * scale),
-            grid_top + header_row_h,
-            content_left + name_col_w - round(8 * scale),
-            grid_top + header_row_h,
-        ),
-        fill=theme.hairline,
-        width=max(1, round(1 * scale)),
-    )
-
-    # 3. Rita varje personrad i svensk bokstavsordning + dess 7 horisontella dagsrutor
+    # 2. Rita varje personrad i svensk bokstavsordning + dess 7 horisontella dagsrutor
     rows_top = grid_top + header_row_h + round(8 * scale)
     rows_avail_h = grid_bottom - rows_top - round(4 * scale)
 

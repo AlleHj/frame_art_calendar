@@ -85,8 +85,81 @@ Detta dokument samlar planerade idéer och framtida vidareutveckling för **Väg
 
 ---
 
+## 9. Sammanhängande flerdagarsband ("Spanning bars") för lov, resor & läger
+- **Idé:** När en händelse i en familjemedlems kalender sträcker sig över flera sammanhängande dagar (t.ex. *Sportlov mån–fre*, *Konferens ons–tors* eller *Fotbollsläger lör–sön*) kopplas dagarna ihop istället för att upprepas som fristående kapslar i varje dagruta.
+- **Visuell design:** Ett obruten, horisontellt 4x-supersamplat band spänner sammanhängande från startkolumn till slutkolumn i personens rad (med rundade hörn i start-/slutändan och raka avslut om händelsen fortsätter utanför 7-dagarsfönstret).
+- **Värde i vardagen:** Ger betydligt lugnare layout på 2–3 meters avstånd och frigör höjdutrymme för övriga tider under veckan.
+- **Berörda moduler:** `coordinator.py` (spårning av flerdagarsintervall `span_start` / `span_end` per rad), `renderer.py` (horisontell bandrendering över kolumngränserna).
+
+---
+
+## 10. "Hela familjen"-sammanslagning (slipp upprepade kopior av samma händelse)
+- **Idé:** Om exakt samma bokning (matchande normaliserad titel + start-/sluttid, t.ex. *"Mormors kalas 14:00"*) finns inlagd i tre eller fler familjemedlemmars kalendrar samma dag slås de samman automatiskt.
+- **Visuell design:** Visas som ett gemensamt, tydligt **"Hela familjen"-kort** (t.ex. i en översta gemensam familjerad eller med samtliga deltagares skandinaviska färgprickar på rad) istället för att samma text dupliceras i varje persons rad nedåt i samma dagkolumn.
+- **Styrning:** Valbar switch/tröskel i `OptionsFlow` (t.ex. *Slå ihop gemensamma familjehändelser när ≥ 3 personer delar samma bokning*).
+- **Berörda moduler:** `const.py`, `config_flow.py`, `coordinator.py` (korsradig dubblettdetektering), `renderer.py`.
+
+---
+
+## 11. Levande tidsfokus under dagen i *IDAG*-kolumnen
+- **Idé:** Låta dagens kolumn (`IDAG`) spegla var på dygnet familjen befinner sig just nu i takt med naturliga uppdateringar.
+- **Visuell design:**
+  - Tidsatta händelser idag vars sluttid **redan har passerat** får en mjukt nedtonad textkontrast och en diskret liten bock (`✓`).
+  - **Pågående eller nästkommande händelse idag** lyfts fram med skarp kontrast och en liten varm accentprick.
+- **Hash-hänsyn:** Innehållshashen ändras endast när en tidsatt händelse på dagens datum faktiskt passerar sin start- eller sluttid (inga onödiga bilduppladdningar mellan händelser).
+- **Berörda moduler:** `coordinator.py` (beräkning av tidsstatus `past` / `active` / `upcoming` för dagens händelser + exakt timer vid händelseslut), `renderer.py`.
+
+---
+
+## 12. Direktmeddelande / "Post-it" på väggtavlan (`text.*`-entitet & tjänst i Home Assistant)
+- **Idé:** Exponera en `text.*`-entitet i Home Assistant (samt en tjänst `frame_art_calendar.set_message`) där vem som helst i familjen – via mobilen, en dashboard eller röststyrning – kan skriva ett kort meddelande till väggtavlan.
+- **Visuell design:** Om texten inte är tom (t.ex. *"Glöm inte gympapåsen imorgon!"*) ritas en stilren liten gallerinotis i kursiv serif (*Instrument Serif Italic*) med varm inramning i sidhuvudet eller nederkanten. Är fältet tomt syns ingen ruta alls.
+- **Livscykel:** Stöd för `RestoreEntity` samt valfri automatisk rensning vid midnatt (*Rensa dagens notis kl. 00:00*).
+- **Berörda moduler:** `text.py` (ny plattform), `const.py`, `config_flow.py`, `coordinator.py`, `renderer.py`, `services.yaml`.
+
+---
+
+## 13. "Gäst- / Konstrepris-läge" med en switch
+- **Idé:** En dedikerad `switch.*`-entitet i Home Assistant (*Gästläge / Visa konstverk*). När ni får middagsgäster och vill dölja familjens tider och elförbrukning för kvällen slår man på switchen.
+- **Funktion:**
+  - När *Gästläge* aktiveras pausas kalenderuppladdningarna och `tv_client.py` växlar The Frame till ett valt befintligt konstverk/favoritfoto på TV:n (utan att radera konstverket!).
+  - När *Gästläge* slås av – eller automatiskt vid midnatt / kl. `06:00` nästa morgon – återtar Väggkalendern skärmen och visar den uppdaterade kalendern.
+- **Berörda moduler:** `switch.py`, `tv_client.py` (`available` / `select_image` för sparat konstverks-ID), `coordinator.py`, `config_flow.py`.
+
+---
+
+## 14. Automatisk åldersuträkning & festmarkering på födelsedagar
+- **Idé:** Om en födelsedagshändelse innehåller födelseår i titel eller beskrivning (t.ex. *"Vera (2018)"* eller `"Född: 2018"`) räknar komponenten automatiskt ut hur många år personen fyller det aktuella datumet.
+- **Visuell design:**
+  - Skriver ut åldern stilrent direkt på födelsedagskapseln, t.ex. **`Vera 8 år`**.
+  - Om namnet matchar en av familjemedlemmarnas egna rader får personens namnetikett i vänsterkolumnen dessutom en liten diskret feststjärna/flaggdetalj under hela födelsedagsdygnet.
+- **Berörda moduler:** `coordinator.py` (årtalsparsning från `summary`/`description`), `renderer.py`.
+
+---
+
+## 15. Valbar tidshorisont (5, 7 eller 14 dagar)
+- **Idé:** Gör antalet visade dagar valbart under **Grafisk stil & uppdateringsintervall** i `OptionsFlow`.
+- **Alternativ:**
+  - **5 dagar:** Extra breda kolumner och större text för mindre skärmar (t.ex. 32" på längre avstånd).
+  - **7 dagar (standard):** Nuvarande rullande sjudagarsvy.
+  - **14 dagar (tvåveckorsvy):** Kompakt översikt (t.ex. två rader/sektioner eller smala 4K-kolumner på 55"–85" The Frame) för familjer som vill se även nästa vecka i förväg.
+- **Berörda moduler:** `const.py`, `config_flow.py`, `coordinator.py` (dynamisk `window_days`), `renderer.py` (dynamisk kolumnbreddsberäkning).
+
+---
+
+## 16. Valfri sorteringsordning för familjeraderna (Bokstavsordning A–Ö eller egen ordning)
+- **Idé:** En inställning (switch eller rullgardinsval) under **Kalendrar & färgsättning** i `OptionsFlow`: *Sortera kalendrar i bokstavsordning (A–Ö)* (`True` som standard).
+- **Funktion:**
+  - **På (standard):** Raderna till vänster sorteras automatiskt enligt svensk alfabetisk ordning (`A–Z, Å, Ä, Ö`).
+  - **Av (egen ordning):** Raderna visas uppifrån och ned i exakt den ordning användaren själv har valt/lagt till kalendrarna i `CONF_CALENDARS` (perfekt om man t.ex. vill ha *föräldrarna överst och barnen i åldersordning*).
+- **Teknisk notis:** Home Assistants `EntitySelector(multiple=True)` bevarar listordningen i `CONF_CALENDARS`. Både `coordinator.py` och `_normalize_and_sort_person_rows(...)` i `renderer.py` behöver respektera flaggan `sort_alphabetically: bool = True` (samt inkludera den faktiska radordningen i SHA-256-hashen).
+- **Berörda moduler:** `const.py`, `config_flow.py` (`calendars`), `coordinator.py`, `renderer.py`, `strings.json` / `translations/`.
+
+---
+
 ## Tekniska principer att behålla vid implementation
 - **100 % svenska** i både renderad grafik, entitetsnamn, attribut och `strings.json` / `translations/`.
 - **4x supersampling (`LANCZOS`)** på alla nya vektorikoner, grafer, kapslar och vinjetter, samt JPEG 4:4:4 (`quality=95, subsampling=0`).
 - **SHA-256-innehållshash** i `coordinator.py`: all ny visuell data ska ingå i `compute_content_hash(...)` (avrundad till visningsprecision) så att onödiga WebSocket-uppladdningar undviks.
+- **Pixel-exakt HTML-förhandsgranskning (`preview/tv_preview.html`):** Varje ny visuell funktion som byggs in i `renderer.py` ska inkluderas i visningsunderlaget i `preview/generate_tv_preview.py` (som även körs automatiskt via `tests/test_tv_preview.py` vid `pytest`) så att `preview/tv_preview.html` alltid visar exakt hur TV-skärmen ser ut.
 - **Full CI-kompatibilitet** enligt `AGENTS.md`: `hassfest`, `ruff`, `mypy` och `pytest` med 0 varningar och orörd `.github/`.

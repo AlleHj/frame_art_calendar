@@ -148,6 +148,18 @@ actions:
 
 ---
 
+## Pixel-exakt TV-förhandsgranskning i HTML (`preview/tv_preview.html`)
+
+I repot finns en fristående förhandsgranskning i `preview/tv_preview.html` som bäddar in den **exakta `1920×1080` JPEG-bilden** direkt från produktionsmotorn `custom_components/frame_art_calendar/renderer.py` i alla 4 konstteman (*Varm sand*, *Nordiskt linne*, *Gallerivit* och *Mörk kolduk*) – inramad i en valbar Samsung The Frame-ram eller i 1:1 helskärmsläge.
+
+Filen hålls automatiskt synkroniserad med koden när testsviten (`pytest`) körs, och kan även genereras om manuellt när som helst:
+
+```bash
+./.venv/bin/python preview/generate_tv_preview.py
+```
+
+---
+
 ## Licens
 
 Detta projekt licensieras under **MIT License** – se [LICENSE](LICENSE). Medföljande typsnitt (*Instrument Serif* och *Plus Jakarta Sans*) distribueras under **SIL Open Font License 1.1** (`custom_components/frame_art_calendar/fonts/OFL.txt`).
