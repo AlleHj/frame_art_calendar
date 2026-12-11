@@ -123,6 +123,7 @@
           "house_power_label": "Visningsnamn för husets effekt nu",
           "spot_price_entity": "Sensor för elspotpris",
           "spot_price_label": "Visningsnamn för elspotpris",
+          "spot_price_chart_entity": "Sensor för elprisgraf längst ner (kvart/timme, valfri)",
           "energy_today_entity": "Sensor för köpt el idag (kWh eller Wh)",
           "energy_today_label": "Visningsnamn för köpt el idag",
           "cost_today_entity": "Sensor för kostnad köpt el idag (kr eller SEK)",
@@ -132,6 +133,7 @@
         },
         "data_description": {
           "house_power_entity": "Omvandlas automatiskt från W eller kW till kW (t.ex. 2,4 kW).",
+          "spot_price_chart_entity": "Välj sensorn som innehåller dagens 96 kvartspriser eller 24 timpriser i sina attribut (t.ex. elpris_kvart eller Nordpool). Lämnas fältet tomt används Elspotprissensorn ovan.",
           "energy_today_entity": "Omvandlas automatiskt till kWh i elöversiktspanelen (t.ex. 18,4 kWh).",
           "cost_today_entity": "Visas i svenska kronor i elöversiktspanelen (t.ex. 34,50 kr).",
           "energy_month_entity": "Omvandlas automatiskt till kWh i elöversiktspanelen (t.ex. 412,6 kWh)."

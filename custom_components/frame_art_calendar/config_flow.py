@@ -68,6 +68,7 @@ from .const import (
     CONF_SHARED_MAX_EVENTS,
     CONF_SHOW_WEEK_NUMBERS,
     CONF_SORT_CALENDARS_ALPHABETICALLY,
+    CONF_SPOT_PRICE_CHART_ENTITY,
     CONF_SPOT_PRICE_ENTITY,
     CONF_SPOT_PRICE_LABEL,
     CONF_THEME,
@@ -868,6 +869,10 @@ class FrameArtCalendarOptionsFlow(OptionsFlow):
                         str(user_input.get(CONF_SPOT_PRICE_LABEL, "")).strip()
                         or DEFAULT_SPOT_PRICE_LABEL
                     ),
+                    CONF_SPOT_PRICE_CHART_ENTITY: (
+                        str(user_input.get(CONF_SPOT_PRICE_CHART_ENTITY, "")).strip()
+                        or None
+                    ),
                     CONF_ENERGY_TODAY_ENTITY: (
                         str(user_input.get(CONF_ENERGY_TODAY_ENTITY, "")).strip()
                         or None
@@ -925,6 +930,12 @@ class FrameArtCalendarOptionsFlow(OptionsFlow):
                         )
                     ),
                 ): TextSelector(),
+                _optional_suggested(
+                    CONF_SPOT_PRICE_CHART_ENTITY,
+                    get_effective_option(
+                        self.config_entry, CONF_SPOT_PRICE_CHART_ENTITY
+                    ),
+                ): EntitySelector(EntitySelectorConfig(domain="sensor")),
                 _optional_suggested(
                     CONF_ENERGY_TODAY_ENTITY,
                     get_effective_option(self.config_entry, CONF_ENERGY_TODAY_ENTITY),

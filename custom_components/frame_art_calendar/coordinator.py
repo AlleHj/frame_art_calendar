@@ -75,6 +75,7 @@ from .const import (
     CONF_SHARED_MAX_EVENTS,
     CONF_SHOW_WEEK_NUMBERS,
     CONF_SORT_CALENDARS_ALPHABETICALLY,
+    CONF_SPOT_PRICE_CHART_ENTITY,
     CONF_SPOT_PRICE_ENTITY,
     CONF_SPOT_PRICE_LABEL,
     CONF_THEME,
@@ -365,8 +366,16 @@ _SPOT_SERIES_ATTR_KEYS: Final[tuple[str, ...]] = (
     "quarter_prices",
     "quarters_today",
     "prices_today",
+    "today_prices",
     "hourly_prices",
     "prices",
+    "forecast",
+    "elpris_kvart",
+    "kvart_idag",
+    "priser_idag",
+    "priser",
+    "intervals",
+    "values",
     "data",
 )
 _SPOT_ITEM_VALUE_KEYS: Final[tuple[str, ...]] = (
@@ -376,24 +385,44 @@ _SPOT_ITEM_VALUE_KEYS: Final[tuple[str, ...]] = (
     "sek_per_kwh",
     "ore_per_kwh",
     "spot",
+    "amount",
+    "cost",
+    "pris",
 )
 
 
 def _extract_numeric_spot_values(raw_seq: Any) -> list[float]:
-    """Extraherar en numerisk prislista ur attribut från elpris_kvart, Nordpool m.fl."""
-    if not isinstance(raw_seq, (list, tuple)) or len(raw_seq) < 4:
+    """Extraherar en numerisk prislista ur lista eller tidsordbok i sensorattribut."""
+    if isinstance(raw_seq, Mapping):
+        # Stöd för ordbok {klockslag: pris} eller nestad {"today": [...]}
+        for nested_key in ("today", "raw_today", "prices", "values", "data"):
+            if nested_key in raw_seq:
+                nested = _extract_numeric_spot_values(raw_seq[nested_key])
+                if len(nested) >= 4:
+                    return nested
+        if len(raw_seq) < 4:
+            return []
+        seq_items: list[Any] = [val for _, val in sorted(raw_seq.items())]
+    elif isinstance(raw_seq, (list, tuple)):
+        if len(raw_seq) < 4:
+            return []
+        seq_items = list(raw_seq)
+    else:
         return []
+
     out: list[float] = []
-    for entry in raw_seq:
+    for entry in seq_items:
         raw_val: Any = None
         if isinstance(entry, (int, float)) and not isinstance(entry, bool):
             raw_val = entry
         elif isinstance(entry, str):
             raw_val = entry.replace(",", ".").strip()
         elif isinstance(entry, Mapping):
+            # Skiftlägesokänslig nyckelmatchning (stödjer t.ex. elpris_kvarts 'ore_per_kWh' & 'SEK_per_kWh')
+            lowered_map = {str(k).lower(): v for k, v in entry.items()}
             for vkey in _SPOT_ITEM_VALUE_KEYS:
-                if vkey in entry and entry[vkey] is not None:
-                    raw_val = entry[vkey]
+                if vkey in lowered_map and lowered_map[vkey] is not None:
+                    raw_val = lowered_map[vkey]
                     break
         if raw_val is None or isinstance(raw_val, bool):
             continue
@@ -425,6 +454,21 @@ def _read_spot_price_series(
         if attr_key in state.attributes:
             parsed = _extract_numeric_spot_values(state.attributes.get(attr_key))
             if len(parsed) >= 4:
+                values = parsed
+                break
+
+    # Generisk fallback: hitta valfritt attribut som innehåller 20–104 numeriska prisvärden
+    if len(values) < 4:
+        for attr_key, attr_val in state.attributes.items():
+            if attr_key in _SPOT_SERIES_ATTR_KEYS:
+                continue
+            if (
+                "tomorrow" in str(attr_key).lower()
+                or "imorgon" in str(attr_key).lower()
+            ):
+                continue
+            parsed = _extract_numeric_spot_values(attr_val)
+            if 20 <= len(parsed) <= 104:
                 values = parsed
                 break
 
@@ -1847,9 +1891,13 @@ class FrameArtCalendarCoordinator(DataUpdateCoordinator[FrameArtSnapshot]):
             pills.append(spot_pill)
             sensor_fps.append(spot_fp)
 
+        spot_chart_entity_opt = (
+            get_effective_option(self.entry, CONF_SPOT_PRICE_CHART_ENTITY)
+            or spot_entity_opt
+        )
         spot_series, spot_series_fp = _read_spot_price_series(
             self.hass,
-            str(spot_entity_opt) if spot_entity_opt else None,
+            str(spot_chart_entity_opt) if spot_chart_entity_opt else None,
             spot_label_opt,
             now_local,
         )
@@ -2146,6 +2194,7 @@ class FrameArtCalendarCoordinator(DataUpdateCoordinator[FrameArtSnapshot]):
             CONF_INDOOR_TEMP_ENTITY,
             CONF_HOUSE_POWER_ENTITY,
             CONF_SPOT_PRICE_ENTITY,
+            CONF_SPOT_PRICE_CHART_ENTITY,
             CONF_ENERGY_TODAY_ENTITY,
             CONF_COST_TODAY_ENTITY,
             CONF_ENERGY_MONTH_ENTITY,

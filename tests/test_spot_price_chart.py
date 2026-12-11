@@ -16,6 +16,7 @@ from custom_components.frame_art_calendar.const import (
     CONF_NAME,
     CONF_PORT,
     CONF_RESOLUTION,
+    CONF_SPOT_PRICE_CHART_ENTITY,
     CONF_SPOT_PRICE_ENTITY,
     DOMAIN,
     RESOLUTION_4K,
@@ -168,3 +169,114 @@ async def test_coordinator_includes_spot_series_in_hash(hass: HomeAssistant) -> 
         )
         await coord.async_refresh()
         assert coord.data.content_hash != hash_a
+
+
+async def test_separate_spot_price_chart_entity_and_dict_attributes(
+    hass: HomeAssistant,
+) -> None:
+    """Verifierar separat grafsensor samt generisk tolkning av tidsordbok i attribut."""
+    hass.states.async_set(
+        "sensor.elpris_nu",
+        "84",
+        {"unit_of_measurement": "öre/kWh"},
+    )
+    # Separat grafsensor med eget attributnamn och tidsordbok {HH:MM: pris}
+    dict_prices = {f"{h:02d}:00": 40.0 + h * 3.0 for h in range(24)}
+    hass.states.async_set(
+        "sensor.elpris_graf_kurva",
+        "84",
+        {"unit_of_measurement": "öre/kWh", "custom_day_curve": dict_prices},
+    )
+
+    series, fp = _read_spot_price_series(
+        hass,
+        "sensor.elpris_graf_kurva",
+        "Elpris",
+        datetime(2026, 12, 11, 12, 0),
+    )
+    assert series is not None
+    assert fp is not None
+    assert len(series.values) == 24
+    assert series.current_index == 12
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Väggkalender",
+        data={
+            CONF_NAME: "Väggkalender",
+            CONF_HOST: "192.168.1.103",
+            CONF_PORT: 8002,
+            CONF_RESOLUTION: RESOLUTION_FHD,
+        },
+        options={
+            CONF_SPOT_PRICE_ENTITY: "sensor.elpris_nu",
+            CONF_SPOT_PRICE_CHART_ENTITY: "sensor.elpris_graf_kurva",
+        },
+    )
+    entry.add_to_hass(hass)
+
+    with patch(
+        "custom_components.frame_art_calendar.tv_client._create_art_client",
+        side_effect=lambda h, p, t: FakeArtClient(h, p, t, upload_ids=["MY_SP3"]),
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        hash_with_chart = entry.runtime_data.coordinator.data.content_hash
+
+        # Ändrad separat grafsensor ska ändra hashen
+        hass.states.async_set(
+            "sensor.elpris_graf_kurva",
+            "84",
+            {
+                "unit_of_measurement": "öre/kWh",
+                "custom_day_curve": {f"{h:02d}:00": 99.0 for h in range(24)},
+            },
+        )
+        await entry.runtime_data.coordinator.async_refresh()
+        assert entry.runtime_data.coordinator.data.content_hash != hash_with_chart
+
+
+def test_read_spot_price_series_exact_elpris_kvart_format(
+    hass: HomeAssistant,
+) -> None:
+    """Verifierar exakt format från AlleHj/elpris-kvart (ore_per_kWh och SEK_per_kWh med stort W)."""
+    now_dt = datetime(2026, 12, 11, 14, 30)
+    raw_ore = [
+        {
+            "ore_per_kWh": round(35.0 + i * 1.2, 2),
+            "time_start": f"2026-12-11T{i // 4:02d}:{(i % 4) * 15:02d}:00+01:00",
+        }
+        for i in range(96)
+    ]
+    hass.states.async_set(
+        "sensor.elpris_kvart_se3_ore_spot_vat",
+        "104.6",
+        {"unit_of_measurement": "öre/kWh", "raw_today": raw_ore},
+    )
+    ore_series, _ = _read_spot_price_series(
+        hass, "sensor.elpris_kvart_se3_ore_spot_vat", "Elpris", now_dt
+    )
+    assert ore_series is not None
+    assert ore_series.is_quarterly is True
+    assert len(ore_series.values) == 96
+    assert ore_series.current_index == 58
+
+    raw_sek = [
+        {
+            "SEK_per_kWh": round(0.35 + i * 0.012, 4),
+            "time_start": f"2026-12-11T{i // 4:02d}:{(i % 4) * 15:02d}:00+01:00",
+        }
+        for i in range(96)
+    ]
+    hass.states.async_set(
+        "sensor.elpris_kvart_se3_sek_spot_vat",
+        "1.05",
+        {"unit_of_measurement": "SEK/kWh", "raw_today": raw_sek},
+    )
+    sek_series, _ = _read_spot_price_series(
+        hass, "sensor.elpris_kvart_se3_sek_spot_vat", "Elpris", now_dt
+    )
+    assert sek_series is not None
+    assert sek_series.is_quarterly is True
+    assert len(sek_series.values) == 96
+    assert sek_series.current_index == 58
