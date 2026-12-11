@@ -65,6 +65,8 @@ CONF_HOUSE_POWER_ENTITY: Final[str] = "house_power_entity"
 CONF_HOUSE_POWER_LABEL: Final[str] = "house_power_label"
 CONF_SPOT_PRICE_ENTITY: Final[str] = "spot_price_entity"
 CONF_SPOT_PRICE_LABEL: Final[str] = "spot_price_label"
+# Separat sensor för elprisgrafen längst ner (96 kvartar / 24 timmar i attributen)
+CONF_SPOT_PRICE_CHART_ENTITY: Final[str] = "spot_price_chart_entity"
 CONF_ENERGY_TODAY_ENTITY: Final[str] = "energy_today_entity"
 CONF_ENERGY_TODAY_LABEL: Final[str] = "energy_today_label"
 CONF_COST_TODAY_ENTITY: Final[str] = "cost_today_entity"
