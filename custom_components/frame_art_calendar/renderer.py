@@ -1,4 +1,4 @@
-# Version: 2026-12-09 - Horisontell A-Ö-familjematris i 4x-supersamplad Pillow-designmotor
+# Version: 2026-12-11 - Valbar tidshorisont (5/7/14 dagar) och valfri radsortering i familjematrisen
 """Skalbar, 4x-supersamplad Pillow-renderingsmotor för Väggkalender i horisontell matris."""
 
 from __future__ import annotations
@@ -16,14 +16,26 @@ from typing import Final
 from PIL import Image, ImageDraw, ImageFont
 
 from .const import (
+    CAL_MAX_EVENTS_MAX,
+    CAL_MAX_EVENTS_MIN,
+    DEFAULT_CAL_MAX_EVENTS,
     DEFAULT_FONT_SCALE,
-    DEFAULT_MAX_EVENTS_PER_DAY,
     DEFAULT_RESOLUTION,
+    DEFAULT_SHARED_LABEL,
+    DEFAULT_SHARED_MAX_EVENTS,
     DEFAULT_SHOW_WEEK_NUMBERS,
+    DEFAULT_SORT_CALENDARS_ALPHABETICALLY,
     DEFAULT_THEME,
+    DEFAULT_WINDOW_DAYS,
     RESOLUTION_FHD,
     RESOLUTION_PROFILES,
     SCANDINAVIAN_PALETTE,
+    SHARED_CAT_HOMEWORK,
+    SHARED_CAT_OTHER,
+    SHARED_CAT_PACK,
+    SHARED_CAT_SCHEMA,
+    SHARED_CATEGORY_ORDER,
+    SHARED_CATEGORY_TITLES,
     format_cell_overflow,
     format_column_day_label,
     format_header_date,
@@ -34,6 +46,7 @@ from .const import (
     format_week_event_count,
     hex_to_rgb,
     normalize_language,
+    normalize_window_days,
     swedish_sort_key,
 )
 from .themes import (
@@ -100,27 +113,97 @@ class RenderEvent:
     location: str | None = None
     is_holiday: bool = False
     is_birthday: bool = False
+    time_status: str | None = None  # "past", "active", "next" i IDAG-kolumnen
+
+
+@dataclass(frozen=True, slots=True)
+class DayWeatherForecast:
+    """Kompakt daglig väderprognos för en dagskolumns sidhuvud."""
+
+    condition: str | None = None
+    temperature: float | None = None
+    templow: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class RenderDayColumn:
-    """Innehåll och metadata för en av de sju rullande dagarna."""
+    """Innehåll och metadata för en av de rullande dagarna."""
 
     target_date: date
     is_holiday: bool = False
     holiday_label: str | None = None
     nameday: str | None = None
+    weather: DayWeatherForecast | None = None
     all_day_events: tuple[RenderEvent, ...] = ()
     timed_events: tuple[RenderEvent, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
+class RenderSpanningBar:
+    """Sammanhängande flerdagarsband (t.ex. lov, resa eller läger) över flera kolumner."""
+
+    summary: str
+    start_col: int
+    end_col: int
+    color: str
+    continues_left: bool = False
+    continues_right: bool = False
+    is_birthday: bool = False
+
+
+@dataclass(frozen=True, slots=True)
 class RenderPersonRow:
-    """En horisontell kalenderrad för en familjemedlem (visas i bokstavsordning A–Ö)."""
+    """En horisontell kalenderrad för en familjemedlem (visas i bokstavsordning A–Ö).
+
+    ``max_events`` anger hur många händelser som högst visas per dagsruta i raden
+    och styr även radens vikt vid den proportionella fördelningen av radhöjd.
+    """
 
     label: str
     color: str
     day_cells: tuple[RenderDayColumn, ...] = ()
+    max_events: int = DEFAULT_CAL_MAX_EVENTS
+    spanning_bars: tuple[RenderSpanningBar, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class SharedDayEntry:
+    """En kategoriserad och ev. sammanslagen post i raden 'Gemensam'."""
+
+    category: str
+    names: tuple[str, ...] = ()
+    text: str = ""
+    time_label: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class SharedDayCell:
+    """En dagscell i raden 'Gemensam' med kategoriserade poster."""
+
+    target_date: date
+    entries: tuple[SharedDayEntry, ...] = ()
+    hidden_schema_for_holiday: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class RenderSharedRow:
+    """Familjens neutrala, färglösa rad längst ner för schema, läxor, ta med & övrigt."""
+
+    label: str = DEFAULT_SHARED_LABEL
+    day_cells: tuple[SharedDayCell, ...] = ()
+    max_events: int = DEFAULT_SHARED_MAX_EVENTS
+
+
+@dataclass(frozen=True, slots=True)
+class SpotPriceSeries:
+    """Dagens elpriskurva (96 kvartar eller 24 timmar) för bottengrafen i kalendern."""
+
+    values: tuple[float, ...]
+    unit: str
+    current_index: int
+    is_quarterly: bool = True
+    label: str = "Elpris"
+    current_value: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,12 +214,15 @@ class CalendarRenderPayload:
     rendered_at: datetime
     days: tuple[RenderDayColumn, ...]
     person_rows: tuple[RenderPersonRow, ...] = ()
+    shared_row: RenderSharedRow | None = None
+    spot_price_series: SpotPriceSeries | None = None
     resolution: str = DEFAULT_RESOLUTION
     theme: str = DEFAULT_THEME
     font_scale: str = DEFAULT_FONT_SCALE
     language: str = "sv"
     show_week_numbers: bool = DEFAULT_SHOW_WEEK_NUMBERS
-    max_events_per_day: int = DEFAULT_MAX_EVENTS_PER_DAY
+    window_days: int = DEFAULT_WINDOW_DAYS
+    sort_alphabetically: bool = DEFAULT_SORT_CALENDARS_ALPHABETICALLY
     show_seasonal_santa: bool = False
     nameday_today: str | None = None
     legend_items: tuple[LegendItem, ...] = ()
@@ -567,6 +653,74 @@ def _paste_vector_icon(
             width=stroke,
         )
 
+    elif kind == "shared_home":
+        # Stilrent skandinaviskt hus för raden Gemensam
+        draw.line(
+            [(hi * 0.14, hi * 0.50), (hi * 0.50, hi * 0.18), (hi * 0.86, hi * 0.50)],
+            fill=rgba,
+            width=stroke,
+        )
+        draw.line(
+            [
+                (hi * 0.24, hi * 0.44),
+                (hi * 0.24, hi * 0.84),
+                (hi * 0.76, hi * 0.84),
+                (hi * 0.76, hi * 0.44),
+            ],
+            fill=rgba,
+            width=stroke,
+        )
+        draw.rectangle(
+            (hi * 0.43, hi * 0.58, hi * 0.57, hi * 0.84),
+            outline=rgba,
+            width=max(2, stroke - 1),
+        )
+
+    elif kind == "shared_school":
+        # Skolhus för kategorin SCHEMA
+        draw.line(
+            [(hi * 0.14, hi * 0.46), (hi * 0.50, hi * 0.20), (hi * 0.86, hi * 0.46)],
+            fill=rgba,
+            width=stroke,
+        )
+        draw.rectangle(
+            (hi * 0.22, hi * 0.46, hi * 0.78, hi * 0.84),
+            outline=rgba,
+            width=stroke,
+        )
+        draw.line((hi * 0.50, hi * 0.58, hi * 0.50, hi * 0.84), fill=rgba, width=stroke)
+
+    elif kind == "shared_homework":
+        # Penna för kategorin LÄXOR
+        draw.line((hi * 0.22, hi * 0.78, hi * 0.74, hi * 0.26), fill=rgba, width=stroke)
+        draw.line((hi * 0.64, hi * 0.18, hi * 0.82, hi * 0.36), fill=rgba, width=stroke)
+        draw.line((hi * 0.16, hi * 0.84, hi * 0.32, hi * 0.76), fill=rgba, width=stroke)
+
+    elif kind == "shared_pack":
+        # Ryggsäck för kategorin TA MED
+        draw.rounded_rectangle(
+            (hi * 0.24, hi * 0.30, hi * 0.76, hi * 0.84),
+            radius=round(hi * 0.12),
+            outline=rgba,
+            width=stroke,
+        )
+        draw.arc(
+            (hi * 0.36, hi * 0.14, hi * 0.64, hi * 0.42),
+            start=180,
+            end=360,
+            fill=rgba,
+            width=stroke,
+        )
+        draw.line((hi * 0.28, hi * 0.56, hi * 0.72, hi * 0.56), fill=rgba, width=stroke)
+
+    elif kind == "shared_other":
+        # Liten ring för kategorin ÖVRIGT
+        draw.ellipse(
+            (hi * 0.28, hi * 0.28, hi * 0.72, hi * 0.72),
+            outline=rgba,
+            width=stroke,
+        )
+
     elif kind.startswith("weather_"):
         state = kind.removeprefix("weather_").lower()
         if "sun" in state or "clear" in state:
@@ -632,14 +786,16 @@ def _format_event_time_range(event: RenderEvent) -> str:
     return ""
 
 
-def _ensure_seven_days(
+def _ensure_window_days(
     today: date,
     days: Sequence[RenderDayColumn],
+    window_days: int = DEFAULT_WINDOW_DAYS,
 ) -> tuple[RenderDayColumn, ...]:
-    """Säkerställer att renderingsmotorn alltid arbetar med exakt 7 rullande dagar."""
+    """Säkerställer att renderingsmotorn arbetar med exakt ``window_days`` rullande dagar."""
+    num_days = normalize_window_days(window_days)
     by_date = {col.target_date: col for col in days}
     ordered: list[RenderDayColumn] = []
-    for offset in range(7):
+    for offset in range(num_days):
         target = date.fromordinal(today.toordinal() + offset)
         if target in by_date:
             ordered.append(by_date[target])
@@ -648,13 +804,24 @@ def _ensure_seven_days(
     return tuple(ordered)
 
 
+def _ensure_seven_days(
+    today: date,
+    days: Sequence[RenderDayColumn],
+) -> tuple[RenderDayColumn, ...]:
+    """Bakåtkompatibel hjälpare som säkerställer exakt 7 rullande dagar."""
+    return _ensure_window_days(today, days, DEFAULT_WINDOW_DAYS)
+
+
 def _normalize_and_sort_person_rows(
     today: date,
     person_rows: Sequence[RenderPersonRow],
     fallback_days: Sequence[RenderDayColumn],
     legend_items: Sequence[LegendItem],
+    *,
+    sort_alphabetically: bool = DEFAULT_SORT_CALENDARS_ALPHABETICALLY,
+    window_days: int = DEFAULT_WINDOW_DAYS,
 ) -> tuple[RenderPersonRow, ...]:
-    """Sorterar personrader i svensk bokstavsordning (A–Ö) och normaliserar 7 dagsceller.
+    """Normaliserar personrader och sorterar dem i A–Ö eller behåller egen vald ordning.
 
     Om anroparen inte skickat in ``person_rows`` men skickat in ``legend_items`` eller
     händelser direkt på ``days`` härleds rader automatiskt för full bakåtkompatibilitet.
@@ -666,11 +833,11 @@ def _normalize_and_sort_person_rows(
             col.all_day_events or col.timed_events for col in fallback_days
         )
         if legend_items:
-            seven_fallback = _ensure_seven_days(today, fallback_days)
+            window_fallback = _ensure_window_days(today, fallback_days, window_days)
             for idx, item in enumerate(legend_items):
                 # Filtrera ut händelser som matchar personens etikett eller färg
                 person_cells: list[RenderDayColumn] = []
-                for day_col in seven_fallback:
+                for day_col in window_fallback:
                     matched_all_day = tuple(
                         ev
                         for ev in day_col.all_day_events
@@ -704,21 +871,289 @@ def _normalize_and_sort_person_rows(
                 RenderPersonRow(
                     label="Kalender",
                     color=SCANDINAVIAN_PALETTE[0],
-                    day_cells=_ensure_seven_days(today, fallback_days),
+                    day_cells=_ensure_window_days(today, fallback_days, window_days),
                 )
             )
 
+    num_days = normalize_window_days(window_days)
     normalized: list[RenderPersonRow] = [
         RenderPersonRow(
             label=row.label.strip() or "Kalender",
             color=row.color or SCANDINAVIAN_PALETTE[0],
-            day_cells=_ensure_seven_days(today, row.day_cells),
+            day_cells=_ensure_window_days(today, row.day_cells, num_days),
+            # Begränsa radens max till tillåtet intervall (1–8)
+            max_events=max(
+                CAL_MAX_EVENTS_MIN, min(CAL_MAX_EVENTS_MAX, int(row.max_events))
+            ),
+            spanning_bars=tuple(
+                RenderSpanningBar(
+                    summary=b.summary,
+                    start_col=max(0, min(num_days - 1, int(b.start_col))),
+                    end_col=max(0, min(num_days - 1, int(b.end_col))),
+                    color=b.color or row.color or SCANDINAVIAN_PALETTE[0],
+                    continues_left=bool(b.continues_left),
+                    continues_right=bool(b.continues_right),
+                    is_birthday=bool(b.is_birthday),
+                )
+                for b in row.spanning_bars
+                if int(b.end_col) > int(b.start_col)
+                and int(b.start_col) < num_days
+                and int(b.end_col) >= 0
+            ),
         )
         for row in rows
     ]
-    # Strikt svensk bokstavssortering (A -> Z -> Å -> Ä -> Ö)
-    normalized.sort(key=lambda item: swedish_sort_key(item.label))
+    # Sortera i svensk bokstavsordning (A -> Z -> Å -> Ä -> Ö) om valt, annars behåll ordning
+    if sort_alphabetically:
+        normalized.sort(key=lambda item: swedish_sort_key(item.label))
     return tuple(normalized)
+
+
+def _pack_spanning_bar_lanes(
+    bars: Sequence[RenderSpanningBar],
+    max_lanes: int = 2,
+) -> list[tuple[int, RenderSpanningBar]]:
+    """Fördelar sammanhängande flerdagarsband på icke-överlappande horisontella spår."""
+    ordered = sorted(
+        bars,
+        key=lambda b: (b.start_col, -(b.end_col - b.start_col), b.summary.casefold()),
+    )
+    lane_ends: list[int] = []
+    placed: list[tuple[int, RenderSpanningBar]] = []
+    for bar in ordered:
+        chosen_lane: int | None = None
+        for lane_idx, last_end in enumerate(lane_ends):
+            if bar.start_col > last_end:
+                chosen_lane = lane_idx
+                lane_ends[lane_idx] = bar.end_col
+                break
+        if chosen_lane is None:
+            if len(lane_ends) >= max_lanes:
+                continue
+            chosen_lane = len(lane_ends)
+            lane_ends.append(bar.end_col)
+        placed.append((chosen_lane, bar))
+    return placed
+
+
+def _paste_spanning_bar_box(
+    canvas: Image.Image,
+    x: int,
+    y: int,
+    w: int,
+    h: int,
+    radius: int,
+    colors: EventCardColors,
+    stripe_w: int,
+    *,
+    round_left: bool,
+    round_right: bool,
+) -> None:
+    """Ritar ett 4x-supersamplat flerdagarsband med valfria rundade eller raka ändar."""
+    if w <= 0 or h <= 0:
+        return
+    ss = 4
+    sw, sh = w * ss, h * ss
+    sr = max(0, min(radius * ss, sw // 2, sh // 2))
+    layer = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+
+    d.rounded_rectangle(
+        (0, 0, sw - 1, sh - 1),
+        radius=sr,
+        fill=(*colors.card_bg, 255),
+        outline=(*colors.border_color, 255),
+        width=ss,
+    )
+    if not round_left and sr > 0:
+        d.rectangle((0, 0, sr, sh - 1), fill=(*colors.card_bg, 255))
+        d.line((0, 0, sr, 0), fill=(*colors.border_color, 255), width=ss)
+        d.line((0, sh - 1, sr, sh - 1), fill=(*colors.border_color, 255), width=ss)
+    if not round_right and sr > 0:
+        d.rectangle((sw - sr - 1, 0, sw - 1, sh - 1), fill=(*colors.card_bg, 255))
+        d.line((sw - sr - 1, 0, sw - 1, 0), fill=(*colors.border_color, 255), width=ss)
+        d.line(
+            (sw - sr - 1, sh - 1, sw - 1, sh - 1),
+            fill=(*colors.border_color, 255),
+            width=ss,
+        )
+
+    if round_left and stripe_w > 0:
+        st_w = min(sw, stripe_w * ss)
+        accent = colors.stripe_colors[0]
+        d.rounded_rectangle(
+            (0, 0, st_w, sh - 1),
+            radius=min(sr, st_w // 2),
+            fill=(*accent, 255),
+        )
+        d.rectangle((st_w // 2, 0, st_w, sh - 1), fill=(*accent, 255))
+
+    smooth = layer.resize((w, h), Image.Resampling.LANCZOS)
+    canvas.alpha_composite(smooth, (x, y))
+
+
+def _render_person_spanning_bars(
+    canvas: Image.Image,
+    draw: ImageDraw.ImageDraw,
+    bars: Sequence[RenderSpanningBar],
+    person_color: str,
+    day_x_positions: Sequence[tuple[int, int]],
+    row_y: int,
+    row_h: int,
+    theme: ArtTheme,
+    scale: float,
+    font_scale: float,
+) -> int:
+    """Ritar obrutna flerdagarsband över kolumngränserna och returnerar reserverad höjd."""
+    if not bars or not day_x_positions:
+        return 0
+    placed = _pack_spanning_bar_lanes(bars, max_lanes=2)
+    if not placed:
+        return 0
+
+    num_lanes = max(lane for lane, _ in placed) + 1
+    bar_h = round(23 * scale)
+    bar_gap = round(4 * scale)
+    top_pad = round(5 * scale)
+    total_zone_h = (
+        top_pad + num_lanes * bar_h + (num_lanes - 1) * bar_gap + round(3 * scale)
+    )
+    if total_zone_h > row_h * 0.55:
+        bar_h = max(round(18 * scale), round((row_h * 0.50 - top_pad) / num_lanes))
+        total_zone_h = (
+            top_pad + num_lanes * bar_h + (num_lanes - 1) * bar_gap + round(2 * scale)
+        )
+
+    bar_font = _load_font(
+        FONT_SANS_SEMIBOLD,
+        round(11.5 * scale * min(1.05, font_scale)),
+    )
+    pad_x = round(9 * scale)
+    stripe_w = max(4, round(5 * scale))
+
+    for lane_idx, bar in placed:
+        start_dx, _ = day_x_positions[bar.start_col]
+        end_dx, end_dw = day_x_positions[bar.end_col]
+        bx = start_dx if bar.continues_left else start_dx + pad_x
+        bx_end = (end_dx + end_dw) if bar.continues_right else (end_dx + end_dw - pad_x)
+        bw = max(round(20 * scale), bx_end - bx)
+        by = row_y + top_pad + lane_idx * (bar_h + bar_gap)
+
+        ev_colors = compute_event_card_colors(
+            theme,
+            (bar.color or person_color,),
+            is_today=(bar.start_col == 0),
+            is_all_day=True,
+        )
+        _paste_spanning_bar_box(
+            canvas,
+            bx,
+            by,
+            bw,
+            bar_h,
+            round(8 * scale),
+            ev_colors,
+            stripe_w,
+            round_left=not bar.continues_left,
+            round_right=not bar.continues_right,
+        )
+
+        tx = bx + (
+            round(7 * scale) if bar.continues_left else stripe_w + round(8 * scale)
+        )
+        prefix = "‹ " if bar.continues_left else ""
+        suffix = " ›" if bar.continues_right else ""
+        label_txt = f"{prefix}{bar.summary}{suffix}"
+        avail_w = max(round(16 * scale), bx + bw - tx - round(8 * scale))
+        rendered_txt = _truncate_text(label_txt, bar_font, avail_w)
+        ty = by + (bar_h - bar_font.size) / 2 - round(1 * scale)
+        draw.text((tx, ty), rendered_txt, fill=ev_colors.text_primary, font=bar_font)
+
+    return total_zone_h
+
+
+def _person_row_weight(row: RenderPersonRow) -> int:
+    """Beräknar en personrads vikt för den proportionella radhöjdsfördelningen.
+
+    Vikten växer automatiskt med det faktiska behovet (flest händelser någon
+    enskild dag i fönstret + eventuella flerdagarsband) så att alla händelser
+    får plats och aldrig göms bakom '+N till' i onödan när utrymme finns.
+
+    Args:
+        row: Den normaliserade personraden med sina dagsceller.
+
+    Returns:
+        Heltalsvikt ≥ 1.
+    """
+    span_lanes = (
+        max(lane for lane, _ in _pack_spanning_bar_lanes(row.spanning_bars)) + 1
+        if row.spanning_bars
+        else 0
+    )
+    peak_events = max(
+        (len(cell.all_day_events) + len(cell.timed_events) for cell in row.day_cells),
+        default=0,
+    )
+    return max(1, peak_events + span_lanes)
+
+
+def _compute_weighted_row_heights(
+    weights: Sequence[int],
+    available_h: int,
+    min_row_h: int,
+) -> list[int]:
+    """Fördelar tillgänglig höjd mellan personrader proportionellt mot deras vikter.
+
+    Algoritmen är en enkel "vattenfyllning": rader vars proportionella andel
+    understiger ``min_row_h`` låses till minimihöjden och resterande höjd fördelas
+    om mellan övriga rader. Slutligen avrundas till hela pixlar med
+    största-rest-metoden så att summan exakt motsvarar ``available_h`` och aldrig
+    överskrider den.
+
+    Args:
+        weights: Vikt per rad (värden < 1 behandlas som 1).
+        available_h: Total höjd i pixlar för alla rader (exklusive mellanrum).
+        min_row_h: Önskad minsta radhöjd; sänks automatiskt om den inte får plats.
+
+    Returns:
+        Lista med radhöjder i pixlar, i samma ordning som ``weights``.
+    """
+    count = len(weights)
+    if count == 0:
+        return []
+    total_h = max(0, int(available_h))
+    safe_weights = [max(1, int(w)) for w in weights]
+    # Minsta höjd får aldrig göra att summan överskrider tillgänglig höjd
+    floor_h = max(0, min(int(min_row_h), total_h // count))
+
+    exact: list[float] = [0.0] * count
+    free = set(range(count))
+    remaining = float(total_h)
+    while free:
+        free_weight = sum(safe_weights[i] for i in free)
+        shares = {i: remaining * safe_weights[i] / free_weight for i in free}
+        too_small = [i for i in free if shares[i] < floor_h]
+        if not too_small:
+            for i, share in shares.items():
+                exact[i] = share
+            break
+        # Lås rader som skulle bli för låga och fördela om resten
+        for i in too_small:
+            exact[i] = float(floor_h)
+            remaining -= floor_h
+            free.discard(i)
+
+    # Avrunda nedåt och dela ut kvarvarande pixlar till störst decimalrest
+    heights = [math.floor(value) for value in exact]
+    leftover = total_h - sum(heights)
+    by_remainder = sorted(
+        range(count),
+        key=lambda i: (exact[i] - heights[i], safe_weights[i]),
+        reverse=True,
+    )
+    for i in by_remainder[: max(0, leftover)]:
+        heights[i] += 1
+    return heights
 
 
 _ENERGY_SUMMARY_KINDS: Final[frozenset[str]] = frozenset(
@@ -1416,8 +1851,10 @@ def _render_day_pillar_and_header(
     header_h: int,
     scale: float,
     lang: str,
+    *,
+    compact: bool = False,
 ) -> None:
-    """Ritar en av de 7 dagspelarna med dagshuvud, röd helgdagsbricka och dagens namnsdag."""
+    """Ritar en dagspelare med dagshuvud, röd helgdagsbricka och dagens namnsdag."""
     is_today = day_index == 0
     col_bg = theme.today_card_bg if is_today else theme.column_card_bg
     _paste_rounded_box(
@@ -1426,32 +1863,84 @@ def _render_day_pillar_and_header(
         col_y,
         col_w,
         col_h,
-        round(14 * scale),
+        round((10 if compact else 14) * scale),
         col_bg,
         outline=theme.today_card_border if is_today else theme.column_border,
         outline_width=max(1, round(1 * scale)),
         top_accent=theme.today_top_accent if is_today else None,
-        top_accent_height=round(5 * scale) if is_today else 0,
+        top_accent_height=round((4 if compact else 5) * scale) if is_today else 0,
     )
 
-    pad_x = round(12 * scale)
+    pad_x = round((7 if compact else 12) * scale)
     inner_x = col_x + pad_x
     inner_w = col_w - pad_x * 2
 
     day_label_font = _load_font(
         FONT_SANS_BOLD if is_today else FONT_SANS_SEMIBOLD,
-        round(11 * scale),
+        round((9.5 if compact else 11) * scale),
     )
-    day_num_font = _load_font(FONT_SANS_BOLD, round(24 * scale))
-    month_font = _load_font(FONT_SANS_MEDIUM, round(13 * scale))
-    hol_font = _load_font(FONT_SANS_SEMIBOLD, round(10.5 * scale))
-    nameday_font = _load_font(FONT_SERIF_ITALIC, round(15 * scale))
+    day_num_font = _load_font(FONT_SANS_BOLD, round((19 if compact else 24) * scale))
+    month_font = _load_font(FONT_SANS_MEDIUM, round((10.5 if compact else 13) * scale))
+    hol_font = _load_font(FONT_SANS_SEMIBOLD, round((9.0 if compact else 10.5) * scale))
+    nameday_font = _load_font(FONT_SERIF_ITALIC, round((12 if compact else 15) * scale))
 
     header_top = col_y + round(11 * scale)
-    upper_label = format_column_day_label(day_index, day.target_date, lang)
+    upper_label = format_column_day_label(
+        day_index, day.target_date, lang, compact=compact
+    )
+
+    # Kompakt väderprognos (4x-supersamplad ikon + dagstemperatur) högerställd på övre raden
+    weather_reserved_w = 0
+    if day.weather is not None and (
+        day.weather.condition is not None or day.weather.temperature is not None
+    ):
+        wx_font = _load_font(
+            FONT_SANS_SEMIBOLD,
+            round((9.5 if compact else 11.5) * scale),
+        )
+        temp_str = ""
+        if day.weather.temperature is not None:
+            hi = round(day.weather.temperature)
+            if (
+                not compact
+                and day.weather.templow is not None
+                and round(day.weather.templow) != hi
+            ):
+                temp_str = f"{hi}°/{round(day.weather.templow)}°"
+            else:
+                temp_str = f"{hi}°"
+        icon_size = round((13 if compact else 15) * scale)
+        has_icon = bool(day.weather.condition)
+        temp_w = _text_width(temp_str, wx_font) if temp_str else 0
+        gap_wx = round(3 * scale) if (has_icon and temp_str) else 0
+        wx_total_w = (icon_size if has_icon else 0) + gap_wx + temp_w
+        if wx_total_w > 0 and wx_total_w < inner_w * 0.62:
+            wx_x = inner_x + inner_w - wx_total_w
+            if has_icon and day.weather.condition:
+                _paste_vector_icon(
+                    canvas,
+                    f"weather_{day.weather.condition}",
+                    round(wx_x),
+                    header_top - round(1 * scale),
+                    icon_size,
+                    theme.text_secondary,
+                )
+            if temp_str:
+                draw.text(
+                    (
+                        wx_x + (icon_size + gap_wx if has_icon else 0),
+                        header_top - round(0.5 * scale),
+                    ),
+                    temp_str,
+                    fill=theme.text_secondary,
+                    font=wx_font,
+                )
+            weather_reserved_w = round(wx_total_w + 6 * scale)
+
+    label_avail_w = max(round(20 * scale), inner_w - weather_reserved_w)
     draw.text(
         (inner_x, header_top),
-        _truncate_text(upper_label, day_label_font, inner_w),
+        _truncate_text(upper_label, day_label_font, label_avail_w),
         fill=theme.today_top_accent if is_today else theme.text_muted,
         font=day_label_font,
     )
@@ -1569,7 +2058,7 @@ def _render_person_name_card(
         left_accent_width=max(5, round(7 * scale)),
     )
 
-    is_compact = num_people >= 5 or height < round(135 * scale)
+    is_compact = height < round(135 * scale)
     base_name_px = 23 if num_people <= 4 else (19 if num_people <= 6 else 16)
     name_font = _load_font(
         FONT_SANS_BOLD,
@@ -1629,6 +2118,295 @@ def _render_person_name_card(
         )
 
 
+_SHARED_CATEGORY_ICONS: Final[dict[str, str]] = {
+    SHARED_CAT_SCHEMA: "shared_school",
+    SHARED_CAT_HOMEWORK: "shared_homework",
+    SHARED_CAT_PACK: "shared_pack",
+    SHARED_CAT_OTHER: "shared_other",
+}
+
+
+def _normalize_shared_row(
+    today: date,
+    shared_row: RenderSharedRow | None,
+    window_days: int = DEFAULT_WINDOW_DAYS,
+) -> RenderSharedRow | None:
+    """Normaliserar raden 'Gemensam' så att den alltid har exakt ``window_days`` dagsceller."""
+    if shared_row is None:
+        return None
+    num_days = normalize_window_days(window_days)
+    by_date = {cell.target_date: cell for cell in shared_row.day_cells}
+    ordered_cells: list[SharedDayCell] = []
+    for offset in range(num_days):
+        target = date.fromordinal(today.toordinal() + offset)
+        if target in by_date:
+            ordered_cells.append(by_date[target])
+        else:
+            ordered_cells.append(SharedDayCell(target_date=target))
+    return RenderSharedRow(
+        label=shared_row.label.strip() or DEFAULT_SHARED_LABEL,
+        day_cells=tuple(ordered_cells),
+        max_events=max(
+            CAL_MAX_EVENTS_MIN, min(CAL_MAX_EVENTS_MAX, int(shared_row.max_events))
+        ),
+    )
+
+
+def _shared_row_weight(shared_row: RenderSharedRow) -> int:
+    """Beräknar viktad höjdandel för den neutrala raden 'Gemensam'."""
+    peak_entries = max((len(cell.entries) for cell in shared_row.day_cells), default=0)
+    return max(1, min(int(shared_row.max_events), peak_entries))
+
+
+def _render_shared_name_card(
+    canvas: Image.Image,
+    draw: ImageDraw.ImageDraw,
+    shared_row: RenderSharedRow,
+    theme: ArtTheme,
+    x: int,
+    y: int,
+    w: int,
+    h: int,
+    scale: float,
+    font_scale: float,
+) -> None:
+    """Ritar vänsterkolumnens färglösa namnkort för raden 'Gemensam' med husikon."""
+    neutral_bg = blend_rgb(theme.column_card_bg, theme.hairline, 0.28)
+    _paste_rounded_box(
+        canvas,
+        x,
+        y,
+        w,
+        h,
+        round(12 * scale),
+        neutral_bg,
+        outline=theme.column_border,
+        outline_width=max(1, round(1 * scale)),
+    )
+    icon_s = round(18 * scale)
+    name_font = _load_font(
+        FONT_SANS_SEMIBOLD,
+        round(17 * scale * min(1.08, font_scale)),
+    )
+    pad_x = round(14 * scale)
+    cy = y + h // 2
+    _paste_vector_icon(
+        canvas,
+        "shared_home",
+        x + pad_x,
+        cy - icon_s // 2,
+        icon_s,
+        theme.text_secondary,
+    )
+    tx = x + pad_x + icon_s + round(9 * scale)
+    avail_w = max(round(20 * scale), x + w - tx - round(10 * scale))
+    label_txt = _truncate_text(shared_row.label, name_font, avail_w)
+    draw.text(
+        (tx, cy - name_font.size / 2 - round(1 * scale)),
+        label_txt,
+        fill=theme.text_primary,
+        font=name_font,
+    )
+
+
+def _render_shared_day_cell(
+    canvas: Image.Image,
+    draw: ImageDraw.ImageDraw,
+    cell: SharedDayCell,
+    is_today: bool,
+    theme: ArtTheme,
+    col_x: int,
+    cell_y: int,
+    col_w: int,
+    cell_h: int,
+    scale: float,
+    font_scale: float,
+    lang: str,
+    max_events: int,
+) -> None:
+    """Ritar en dagruta för raden 'Gemensam' helt utan personfärger, grupperad i underrubriker."""
+    pad_x = round(8 * scale)
+    inner_x = col_x + pad_x
+    inner_w = col_w - pad_x * 2
+    cell_bg = blend_rgb(
+        theme.today_card_bg if is_today else theme.column_card_bg,
+        theme.hairline,
+        0.20,
+    )
+    _paste_rounded_box(
+        canvas,
+        inner_x,
+        cell_y + round(2 * scale),
+        inner_w,
+        max(round(16 * scale), cell_h - round(4 * scale)),
+        round(9 * scale),
+        cell_bg,
+    )
+
+    if not cell.entries:
+        dash_font = _load_font(FONT_SANS_REGULAR, round(14 * scale))
+        dash_w = _text_width("—", dash_font)
+        draw.text(
+            (
+                col_x + (col_w - dash_w) / 2,
+                cell_y + (cell_h - dash_font.size) / 2 - round(1 * scale),
+            ),
+            "—",
+            fill=theme.hairline,
+            font=dash_font,
+        )
+        return
+
+    is_compact = cell_h < round(130 * scale)
+    cat_font = _load_font(
+        FONT_SANS_BOLD,
+        round((9.5 if is_compact else 10.5) * scale * min(1.05, font_scale)),
+    )
+    name_font = _load_font(
+        FONT_SANS_BOLD,
+        round((11 if is_compact else 12) * scale * font_scale),
+    )
+    body_font = _load_font(
+        FONT_SANS_REGULAR,
+        round((11 if is_compact else 12) * scale * font_scale),
+    )
+    time_font = _load_font(
+        FONT_SANS_MEDIUM,
+        round((10.5 if is_compact else 11.5) * scale * font_scale),
+    )
+    overflow_font = _load_font(FONT_SANS_MEDIUM, round(11 * scale))
+
+    grouped: dict[str, list[SharedDayEntry]] = {}
+    for entry in cell.entries:
+        grouped.setdefault(entry.category, []).append(entry)
+
+    cursor_y = cell_y + round((6 if is_compact else 8) * scale)
+    bottom_limit = cell_y + cell_h - round(5 * scale)
+    overflow_h = round(16 * scale)
+    cat_lh = _line_height(cat_font, 1.25)
+    item_lh = _line_height(body_font, 1.26)
+    icon_s = round((10 if is_compact else 11) * scale)
+    text_left = inner_x + round(8 * scale)
+    text_right = inner_x + inner_w - round(8 * scale)
+    text_avail_w = max(round(20 * scale), text_right - text_left)
+
+    total_entries = len(cell.entries)
+    rendered = 0
+    hidden = 0
+
+    for cat in SHARED_CATEGORY_ORDER:
+        cat_items = grouped.get(cat)
+        if not cat_items:
+            continue
+        if rendered >= max_events or (cursor_y + cat_lh + item_lh > bottom_limit):
+            hidden = total_entries - rendered
+            break
+
+        # Underrubrik med liten 4x-supersamplad ikon + versaler
+        cat_icon = _SHARED_CATEGORY_ICONS.get(cat, "shared_other")
+        _paste_vector_icon(
+            canvas,
+            cat_icon,
+            text_left,
+            cursor_y + round(1 * scale),
+            icon_s,
+            theme.text_muted,
+        )
+        draw.text(
+            (text_left + icon_s + round(5 * scale), cursor_y),
+            SHARED_CATEGORY_TITLES.get(cat, "ÖVRIGT"),
+            fill=theme.text_muted,
+            font=cat_font,
+        )
+        cursor_y += cat_lh + round(1 * scale)
+
+        item_indent = text_left + round(4 * scale)
+        item_w = max(round(16 * scale), text_right - item_indent)
+
+        for entry in cat_items:
+            remaining_after = total_entries - (rendered + 1)
+            reserve = (overflow_h + round(2 * scale)) if remaining_after > 0 else 0
+            if rendered >= max_events or (cursor_y + item_lh + reserve > bottom_limit):
+                hidden = total_entries - rendered
+                break
+
+            x_cur = item_indent
+            time_str = entry.time_label or ""
+            time_w = _text_width(time_str, time_font) if time_str else 0
+            # Högerställ kompakt tidsintervall när det finns plats
+            if time_str and time_w < item_w * 0.65:
+                draw.text(
+                    (text_right - time_w, cursor_y),
+                    time_str,
+                    fill=theme.text_secondary,
+                    font=time_font,
+                )
+                row_text_limit = text_right - time_w - round(6 * scale)
+            else:
+                row_text_limit = text_right
+
+            if entry.names:
+                names_upper = ", ".join(n.upper() for n in entry.names)
+                names_txt = _truncate_text(
+                    names_upper,
+                    name_font,
+                    max(round(12 * scale), row_text_limit - x_cur),
+                )
+                draw.text(
+                    (x_cur, cursor_y),
+                    names_txt,
+                    fill=theme.text_primary,
+                    font=name_font,
+                )
+                x_cur += round(_text_width(names_txt, name_font) + 6 * scale)
+
+            # För SCHEMA där texten bara är "Skola" + namn + tid utelämnas redundant "Skola"
+            show_body = entry.text
+            if (
+                cat == SHARED_CAT_SCHEMA
+                and entry.names
+                and time_str
+                and entry.text.strip().lower() in ("skola", "fritids", "förskola")
+            ):
+                show_body = ""
+
+            if show_body and x_cur < row_text_limit - round(10 * scale):
+                body_txt = _truncate_text(
+                    show_body,
+                    body_font,
+                    max(round(10 * scale), row_text_limit - x_cur),
+                )
+                draw.text(
+                    (x_cur, cursor_y),
+                    body_txt,
+                    fill=theme.text_secondary if entry.names else theme.text_primary,
+                    font=body_font,
+                )
+            elif not entry.names and not show_body and time_str:
+                draw.text(
+                    (item_indent, cursor_y),
+                    _truncate_text(time_str, time_font, text_avail_w),
+                    fill=theme.text_primary,
+                    font=time_font,
+                )
+
+            cursor_y += item_lh
+            rendered += 1
+
+        cursor_y += round(3 * scale)
+        if hidden > 0:
+            break
+
+    if hidden > 0:
+        ov_txt = format_cell_overflow(hidden, lang)
+        draw.text(
+            (text_left, min(cursor_y, bottom_limit - overflow_font.size)),
+            ov_txt,
+            fill=theme.text_muted,
+            font=overflow_font,
+        )
+
+
 def _render_person_day_cell(
     canvas: Image.Image,
     draw: ImageDraw.ImageDraw,
@@ -1640,13 +2418,16 @@ def _render_person_day_cell(
     cell_y: int,
     col_w: int,
     cell_h: int,
-    num_people: int,
     scale: float,
     font_scale: float,
     lang: str,
     max_events: int,
 ) -> None:
-    """Ritar en enskild ruta (Person x Dag) längs personens horisontella 7-dagarsrad."""
+    """Ritar en enskild ruta (Person x Dag) längs personens horisontella 7-dagarsrad.
+
+    ``max_events`` är radens egen gräns för antal synliga händelser. Kompakt
+    layout väljs utifrån cellens faktiska höjd (som varierar med radens vikt).
+    """
     total_events = len(cell.all_day_events) + len(cell.timed_events)
     if total_events == 0:
         dash_font = _load_font(FONT_SANS_REGULAR, round(16 * scale))
@@ -1662,15 +2443,22 @@ def _render_person_day_cell(
         )
         return
 
-    is_compact = num_people >= 5 or cell_h < round(140 * scale)
+    is_compact = cell_h < round(140 * scale)
+    is_ultra_compact = cell_h < round(80 * scale)
     pad_x = round(9 * scale)
     inner_x = col_x + pad_x
     inner_w = col_w - pad_x * 2
 
-    cursor_y = cell_y + round((5 if is_compact else 8) * scale)
-    bottom_limit = cell_y + cell_h - round((4 if is_compact else 6) * scale)
-    overflow_h = round(18 * scale)
-    card_gap = round((5 if is_compact else 7) * scale)
+    cursor_y = cell_y + round(
+        (3 if is_ultra_compact else (5 if is_compact else 8)) * scale
+    )
+    bottom_limit = (
+        cell_y
+        + cell_h
+        - round((2 if is_ultra_compact else (4 if is_compact else 6)) * scale)
+    )
+    overflow_h = round((14 if is_ultra_compact else 18) * scale)
+    card_gap = round((3 if is_ultra_compact else (5 if is_compact else 7)) * scale)
     stripe_w = max(4, round(5 * scale))
 
     allday_font = _load_font(
@@ -1699,7 +2487,7 @@ def _render_person_day_cell(
             _line_height(allday_font, 1.48),
         )
 
-        if rendered_count >= max_events or (cursor_y + cap_h + reserve > bottom_limit):
+        if cursor_y + cap_h + reserve > bottom_limit:
             hidden_count = total_events - rendered_count
             break
 
@@ -1757,6 +2545,24 @@ def _render_person_day_cell(
                 is_today=is_today,
                 is_all_day=False,
             )
+            is_past_today = is_today and ev.time_status == "past"
+            is_focus_today = is_today and ev.time_status in ("active", "next")
+            if is_past_today:
+                # Mjukt nedtonat utseende för redan passerade händelser i IDAG-kolumnen
+                ev_colors = EventCardColors(
+                    card_bg=blend_rgb(ev_colors.card_bg, theme.today_card_bg, 0.55),
+                    border_color=blend_rgb(
+                        ev_colors.border_color, theme.today_card_bg, 0.55
+                    ),
+                    stripe_colors=tuple(
+                        blend_rgb(c, theme.today_card_bg, 0.52)
+                        for c in ev_colors.stripe_colors
+                    ),
+                    text_primary=theme.text_muted,
+                    text_secondary=blend_rgb(
+                        theme.text_muted, theme.today_card_bg, 0.25
+                    ),
+                )
 
             text_pad_left = stripe_w + round(8 * scale)
             text_w = inner_w - text_pad_left - round(8 * scale)
@@ -1775,13 +2581,27 @@ def _render_person_day_cell(
             time_lh = _line_height(time_font, 1.15) if time_str else 0
             loc_lh = _line_height(loc_font, 1.15)
 
-            pad_v = round((10 if is_compact else 13) * scale)
+            pad_v = round(
+                (6 if is_ultra_compact else (10 if is_compact else 13)) * scale
+            )
             base_h = (
                 pad_v
                 + time_lh
                 + (round(2 * scale) if time_str else 0)
                 + len(title_lines) * title_lh
             )
+
+            # I ultrakompakt rad (t.ex. max_events=1 med overflow) ritas första kortet enradigt
+            single_line_timed = False
+            if (
+                is_ultra_compact
+                and rendered_count == 0
+                and (cursor_y + base_h + reserve > bottom_limit)
+            ):
+                single_h = max(round(24 * scale), pad_v + title_lh)
+                if cursor_y + single_h + reserve <= bottom_limit:
+                    single_line_timed = True
+                    base_h = single_h
 
             show_loc = False
             loc_txt = ""
@@ -1807,9 +2627,7 @@ def _render_person_day_cell(
                     card_h = one_h
                     show_loc = False
 
-            if rendered_count >= max_events or (
-                cursor_y + card_h + reserve > bottom_limit
-            ):
+            if cursor_y + card_h + reserve > bottom_limit:
                 hidden_count = total_events - rendered_count
                 break
 
@@ -1826,14 +2644,107 @@ def _render_person_day_cell(
             )
 
             tx = inner_x + text_pad_left
-            ty = cursor_y + round((5 if is_compact else 6) * scale)
+            ty = cursor_y + round(
+                (3 if single_line_timed else (5 if is_compact else 6)) * scale
+            )
+            if single_line_timed:
+                status_pad = (
+                    round(14 * scale) if (is_past_today or is_focus_today) else 0
+                )
+                short_start = (
+                    ev.start.strftime("%H:%M") if isinstance(ev.start, datetime) else ""
+                )
+                combined = f"{short_start} {ev.summary}".strip()
+                draw.text(
+                    (tx, cursor_y + (card_h - title_font.size) / 2 - round(1 * scale)),
+                    _truncate_text(
+                        combined,
+                        title_font,
+                        max(round(20 * scale), text_w - status_pad),
+                    ),
+                    fill=ev_colors.text_primary,
+                    font=title_font,
+                )
+                if is_past_today:
+                    chk_x = inner_x + inner_w - round(15 * scale)
+                    chk_y = cursor_y + (card_h - round(8 * scale)) // 2
+                    chk_s = round(8 * scale)
+                    draw.line(
+                        [
+                            (chk_x, chk_y + round(chk_s * 0.55)),
+                            (chk_x + round(chk_s * 0.38), chk_y + chk_s),
+                            (chk_x + chk_s, chk_y + round(chk_s * 0.15)),
+                        ],
+                        fill=theme.text_muted,
+                        width=max(1, round(1.5 * scale)),
+                    )
+                elif is_focus_today:
+                    dot_d = max(
+                        5, round((7 if ev.time_status == "active" else 6) * scale)
+                    )
+                    dot_color = (
+                        theme.today_top_accent
+                        if ev.time_status == "active"
+                        else blend_rgb(
+                            theme.today_top_accent, ev_colors.stripe_colors[0], 0.35
+                        )
+                    )
+                    _paste_circle(
+                        canvas,
+                        inner_x + inner_w - round(10 * scale),
+                        cursor_y + card_h / 2,
+                        dot_d,
+                        dot_color,
+                    )
+                cursor_y += card_h + card_gap
+                rendered_count += 1
+                continue
+
             if time_str:
+                status_pad = (
+                    round(14 * scale) if (is_past_today or is_focus_today) else 0
+                )
                 draw.text(
                     (tx, ty),
-                    _truncate_text(time_str, time_font, text_w),
+                    _truncate_text(
+                        time_str, time_font, max(round(20 * scale), text_w - status_pad)
+                    ),
                     fill=ev_colors.text_secondary,
                     font=time_font,
                 )
+                if is_past_today:
+                    # Diskret liten bock för passerad händelse idag
+                    chk_x = inner_x + inner_w - round(15 * scale)
+                    chk_y = ty + round(2 * scale)
+                    chk_s = round(8 * scale)
+                    draw.line(
+                        [
+                            (chk_x, chk_y + round(chk_s * 0.55)),
+                            (chk_x + round(chk_s * 0.38), chk_y + chk_s),
+                            (chk_x + chk_s, chk_y + round(chk_s * 0.15)),
+                        ],
+                        fill=theme.text_muted,
+                        width=max(1, round(1.5 * scale)),
+                    )
+                elif is_focus_today:
+                    # Varm accentprick för pågående eller nästkommande händelse idag
+                    dot_d = max(
+                        5, round((7 if ev.time_status == "active" else 6) * scale)
+                    )
+                    dot_color = (
+                        theme.today_top_accent
+                        if ev.time_status == "active"
+                        else blend_rgb(
+                            theme.today_top_accent, ev_colors.stripe_colors[0], 0.35
+                        )
+                    )
+                    _paste_circle(
+                        canvas,
+                        inner_x + inner_w - round(10 * scale),
+                        ty + time_font.size * 0.58,
+                        dot_d,
+                        dot_color,
+                    )
                 ty += time_lh + round(2 * scale)
 
             for line in title_lines:
@@ -1875,6 +2786,280 @@ def _render_person_day_cell(
         )
 
 
+def _format_spot_chart_value(value: float, unit: str) -> str:
+    """Formaterar elprisvärde snyggt på svenska (heltal i öre, 2 decimaler i kr)."""
+    lowered = unit.lower()
+    if "öre" in lowered or "ore" in lowered:
+        return f"{round(value)}"
+    return f"{value:.2f}".replace(".", ",")
+
+
+def _render_spot_price_chart(
+    canvas: Image.Image,
+    draw: ImageDraw.ImageDraw,
+    series: SpotPriceSeries,
+    theme: ArtTheme,
+    left_x: int,
+    top_y: int,
+    total_w: int,
+    chart_h: int,
+    name_col_w: int,
+    col_gap: int,
+    scale: float,
+) -> None:
+    """Ritar Zon 3: 4x-supersamplad elprisgraf över dagens kvartar/timmar längst ner."""
+    values = series.values
+    n = len(values)
+    if n < 4 or chart_h <= 0:
+        return
+
+    # 1. Inramat konsttryckskort i full bredd
+    _paste_rounded_box(
+        canvas,
+        left_x,
+        top_y,
+        total_w,
+        chart_h,
+        round(14 * scale),
+        theme.column_card_bg,
+        outline=theme.column_border,
+        outline_width=max(1, round(1 * scale)),
+    )
+
+    min_v = min(values)
+    max_v = max(values)
+    avg_v = sum(values) / n
+    cur_idx = max(0, min(n - 1, series.current_index))
+    cur_v = (
+        series.current_value if series.current_value is not None else values[cur_idx]
+    )
+
+    # 2. Vänster sammanfattningspanel (linjerar med namnkorts-kolumnen)
+    pad_l = round(14 * scale)
+    panel_x = left_x + pad_l
+    panel_w = max(round(120 * scale), name_col_w - pad_l)
+
+    title_font = _load_font(FONT_SANS_BOLD, round(10.5 * scale))
+    cur_font = _load_font(FONT_SANS_BOLD, round(21 * scale))
+    stat_font = _load_font(FONT_SANS_MEDIUM, round(10.5 * scale))
+    axis_font = _load_font(FONT_SANS_MEDIUM, round(10 * scale))
+
+    res_tag = "KVART" if series.is_quarterly else "TIMME"
+    title_txt = _truncate_text(
+        f"{series.label.upper()} IDAG · {res_tag}",
+        title_font,
+        panel_w,
+    )
+    draw.text(
+        (panel_x, top_y + round(12 * scale)),
+        title_txt,
+        fill=theme.text_muted,
+        font=title_font,
+    )
+
+    cur_color = (
+        compute_spot_price_indicator_color(cur_v, series.unit) or theme.today_top_accent
+    )
+    cur_str = f"{_format_spot_chart_value(cur_v, series.unit)} {series.unit}".strip()
+    cur_y = top_y + round(31 * scale)
+    dot_d = max(7, round(9 * scale))
+    _paste_circle(
+        canvas,
+        panel_x + dot_d / 2,
+        cur_y + cur_font.size * 0.56,
+        dot_d,
+        cur_color,
+    )
+    draw.text(
+        (panel_x + dot_d + round(8 * scale), cur_y),
+        _truncate_text(
+            cur_str,
+            cur_font,
+            max(round(40 * scale), panel_w - dot_d - round(8 * scale)),
+        ),
+        fill=theme.text_primary,
+        font=cur_font,
+    )
+
+    stats_txt = (
+        f"Lägst {_format_spot_chart_value(min_v, series.unit)} · "
+        f"Snitt {_format_spot_chart_value(avg_v, series.unit)} · "
+        f"Högst {_format_spot_chart_value(max_v, series.unit)}"
+    )
+    draw.text(
+        (panel_x, top_y + chart_h - round(24 * scale)),
+        _truncate_text(stats_txt, stat_font, panel_w + round(8 * scale)),
+        fill=theme.text_secondary,
+        font=stat_font,
+    )
+
+    # Vertikal hårlinje mellan vänsterpanel och grafyta
+    sep_x = left_x + name_col_w + col_gap // 2
+    draw.line(
+        (sep_x, top_y + round(12 * scale), sep_x, top_y + chart_h - round(12 * scale)),
+        fill=theme.hairline,
+        width=max(1, round(1 * scale)),
+    )
+
+    # 3. Höger grafyta (4x supersamplad för silkeslen kurva och staplar) + diskret y-axel
+    y_axis_w = round(34 * scale)
+    y_axis_x = left_x + name_col_w + col_gap + round(6 * scale)
+    plot_x = y_axis_x + y_axis_w + round(6 * scale)
+    plot_r = left_x + total_w - round(16 * scale)
+    plot_w = max(round(120 * scale), plot_r - plot_x)
+    plot_top = top_y + round(16 * scale)
+    axis_h = round(18 * scale)
+    plot_bottom = top_y + chart_h - axis_h - round(6 * scale)
+    plot_h = max(round(28 * scale), plot_bottom - plot_top)
+
+    span = max_v - min_v
+    y_min = min(0.0, min_v) if min_v < 0 else max(0.0, min_v - span * 0.12)
+    y_max = max_v + max(span * 0.14, 1.0 if "öre" in series.unit.lower() else 0.05)
+    y_range = max(y_max - y_min, 1e-6)
+
+    # Diskret skandinavisk y-axel med 3 referensvärden (topp, snitt och bas)
+    y_tick_font = _load_font(FONT_SANS_MEDIUM, round(9.5 * scale))
+    y_ticks: list[tuple[float, str]] = [
+        (max_v, _format_spot_chart_value(max_v, series.unit)),
+        (avg_v, _format_spot_chart_value(avg_v, series.unit)),
+        (y_min, _format_spot_chart_value(y_min, series.unit)),
+    ]
+    placed_y_centers: list[float] = []
+    for tick_val, tick_lbl in y_ticks:
+        norm_y = (tick_val - y_min) / y_range
+        ty_center = plot_bottom - norm_y * plot_h
+        # Undvik överlappande etiketter om snitt ligger mycket nära topp eller bas
+        if any(abs(ty_center - prev) < round(13 * scale) for prev in placed_y_centers):
+            continue
+        placed_y_centers.append(ty_center)
+        tw = _text_width(tick_lbl, y_tick_font)
+        draw.text(
+            (
+                y_axis_x + y_axis_w - tw,
+                max(
+                    plot_top - round(4 * scale),
+                    min(
+                        plot_bottom - y_tick_font.size, ty_center - y_tick_font.size / 2
+                    ),
+                ),
+            ),
+            tick_lbl,
+            fill=theme.text_muted,
+            font=y_tick_font,
+        )
+
+    ss = 4
+    sw, sh = plot_w * ss, plot_h * ss
+    layer = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+    ld = ImageDraw.Draw(layer)
+
+    def _val_to_sy(val: float) -> float:
+        """Mappar ett elprisvärde till supersamplad Y-koordinat i grafytan."""
+        norm = (val - y_min) / y_range
+        return sh - 1 - norm * (sh - 2 * ss) - ss
+
+    # Diskreta horisontella stödlinjer vid toppnivå och baslinje
+    max_sy = _val_to_sy(max_v)
+    ld.line((0, max_sy, sw - 1, max_sy), fill=(*theme.hairline, 120), width=max(1, ss))
+    ld.line(
+        (0, sh - ss, sw - 1, sh - ss), fill=(*theme.hairline, 180), width=max(1, ss)
+    )
+
+    # Horisontell snittlinje (diskret streckad linje)
+    avg_sy = _val_to_sy(avg_v)
+    dash_len = 6 * ss
+    gap_len = 5 * ss
+    hx = 0
+    while hx < sw:
+        ld.line(
+            (hx, avg_sy, min(sw - 1, hx + dash_len), avg_sy),
+            fill=(*theme.hairline, 210),
+            width=max(1, ss),
+        )
+        hx += dash_len + gap_len
+
+    # Vertikala tidsstödlinjer vid 06, 12, 18
+    for frac in (0.25, 0.50, 0.75):
+        vx = round(frac * (sw - 1))
+        ld.line((vx, 0, vx, sh - 1), fill=(*theme.hairline, 130), width=max(1, ss))
+
+    # Rita subtila prisstaplar per kvart/timme + skarp topplinje
+    step_w = sw / n
+    bar_gap_px = max(ss, round(step_w * 0.16))
+    points: list[tuple[float, float]] = []
+
+    for i, val in enumerate(values):
+        x0 = i * step_w + bar_gap_px * 0.5
+        x1 = (i + 1) * step_w - bar_gap_px * 0.5
+        if x1 <= x0:
+            x1 = x0 + ss
+        sy = _val_to_sy(val)
+        cx = (x0 + x1) * 0.5
+        points.append((cx, sy))
+
+        slot_rgb = (
+            compute_spot_price_indicator_color(val, series.unit)
+            or theme.today_top_accent
+        )
+        # Passerade kvartar ritas mjukare; aktuell och kommande i full klarhet
+        if i < cur_idx:
+            bar_alpha = 72
+        elif i == cur_idx:
+            bar_alpha = 215
+        else:
+            bar_alpha = 135
+
+        bar_r = max(ss, min(round(3 * ss), round((x1 - x0) * 0.35)))
+        ld.rounded_rectangle(
+            (x0, sy, x1, sh - 1),
+            radius=bar_r,
+            fill=(*slot_rgb, bar_alpha),
+        )
+
+    # Mjuk skarp konturlinje ovanpå staplarna
+    if len(points) >= 2:
+        line_col = blend_rgb(theme.text_primary, theme.text_secondary, 0.35)
+        ld.line(points, fill=(*line_col, 210), width=max(2, round(1.6 * ss)))
+
+    # Markörlinje och tydlig prick för aktuell kvart/timme
+    cur_cx, cur_sy = points[cur_idx]
+    ld.line(
+        (cur_cx, 0, cur_cx, sh - 1),
+        fill=(*cur_color, 185),
+        width=max(2, round(1.5 * ss)),
+    )
+    mr = round(4.5 * ss)
+    ld.ellipse(
+        (cur_cx - mr - ss, cur_sy - mr - ss, cur_cx + mr + ss, cur_sy + mr + ss),
+        fill=(*theme.column_card_bg, 255),
+    )
+    ld.ellipse(
+        (cur_cx - mr, cur_sy - mr, cur_cx + mr, cur_sy + mr),
+        fill=(*cur_color, 255),
+    )
+
+    smooth = layer.resize((plot_w, plot_h), Image.Resampling.LANCZOS)
+    canvas.alpha_composite(smooth, (plot_x, plot_top))
+
+    # 4. Tidsaxel under grafen (00:00, 06:00, 12:00, 18:00, 24:00)
+    axis_y = plot_bottom + round(4 * scale)
+    for lbl, frac in (
+        ("00:00", 0.0),
+        ("06:00", 0.25),
+        ("12:00", 0.50),
+        ("18:00", 0.75),
+        ("24:00", 1.0),
+    ):
+        lw = _text_width(lbl, axis_font)
+        if frac == 0.0:
+            lx = float(plot_x)
+        elif frac == 1.0:
+            lx = float(plot_x + plot_w - lw)
+        else:
+            lx = plot_x + frac * plot_w - lw / 2
+        draw.text((lx, axis_y), lbl, fill=theme.text_muted, font=axis_font)
+
+
 def render_calendar_image(payload: CalendarRenderPayload) -> bytes:
     """Renderar hela den horisontella A–Ö-väggkalendern till en 4:4:4 JPEG-bild.
 
@@ -1888,7 +3073,6 @@ def render_calendar_image(payload: CalendarRenderPayload) -> bytes:
     theme = get_theme(payload.theme)
     font_scale = get_font_scale_factor(payload.font_scale)
     lang = normalize_language(payload.language)
-    max_events = max(1, int(payload.max_events_per_day))
 
     canvas = Image.new("RGBA", (width, height), (*theme.background, 255))
     if theme.has_paper_grain:
@@ -1967,34 +3151,60 @@ def render_calendar_image(payload: CalendarRenderPayload) -> bytes:
             scale,
         )
 
-    # --- Zon 2: Horisontell A–Ö-familjematris (Namn till vänster, 7 dagar utåt höger) ---
+    # --- Zon 2: Horisontell familjematris (Namn till vänster, 5/7/14 dagar utåt höger) ---
+    num_days = normalize_window_days(payload.window_days)
+    is_compact_horizon = num_days == 14
+    cell_font_scale = (
+        font_scale * 1.06
+        if num_days == 5
+        else (font_scale * 0.80 if is_compact_horizon else font_scale)
+    )
+
+    has_spot_chart = (
+        payload.spot_price_series is not None
+        and len(payload.spot_price_series.values) >= 4
+    )
+    chart_height = round(112 * scale) if has_spot_chart else 0
+    chart_gap = round(10 * scale) if has_spot_chart else 0
+
     grid_top = round((169 if is_two_row_header else 166) * scale)
     footer_height = round(24 * scale)
-    grid_bottom = height - margin - footer_height
+    grid_bottom = height - margin - footer_height - chart_height - chart_gap
     grid_height = grid_bottom - grid_top
     header_row_h = round(66 * scale)
 
-    name_col_w = round(198 * scale)
-    col_gap = round(10 * scale)
+    name_col_w = round(
+        (206 if num_days == 5 else (154 if is_compact_horizon else 198)) * scale
+    )
+    col_gap = round(
+        (12 if num_days == 5 else (5 if is_compact_horizon else 10)) * scale
+    )
     days_start_x = content_left + name_col_w + col_gap
     days_total_w = content_width - name_col_w - col_gap
-    total_day_gaps = col_gap * 6
-    base_day_w = (days_total_w - total_day_gaps) // 7
-    extra_px = (days_total_w - total_day_gaps) - (base_day_w * 7)
+    total_day_gaps = col_gap * (num_days - 1)
+    base_day_w = (days_total_w - total_day_gaps) // num_days
+    extra_px = (days_total_w - total_day_gaps) - (base_day_w * num_days)
 
-    seven_days = _ensure_seven_days(payload.today, payload.days)
+    window_day_cols = _ensure_window_days(payload.today, payload.days, num_days)
     sorted_people = _normalize_and_sort_person_rows(
         payload.today,
         payload.person_rows,
-        seven_days,
+        window_day_cols,
         payload.legend_items,
+        sort_alphabetically=payload.sort_alphabetically,
+        window_days=num_days,
+    )
+    normalized_shared = _normalize_shared_row(
+        payload.today,
+        payload.shared_row,
+        num_days,
     )
 
-    # 1. Rita de 7 dagskolumnerna med dagshuvud, helgdagsbrickor och namnsdagar
+    # 1. Rita de N dagskolumnerna med dagshuvud, helgdagsbrickor och namnsdagar
     day_x_positions: list[tuple[int, int]] = []
     col_cursor = days_start_x
-    prev_month = seven_days[0].target_date.month
-    for d_idx, day_col in enumerate(seven_days):
+    prev_month = window_day_cols[0].target_date.month
+    for d_idx, day_col in enumerate(window_day_cols):
         this_w = base_day_w + (1 if d_idx < extra_px else 0)
         _render_day_pillar_and_header(
             canvas,
@@ -2010,36 +3220,17 @@ def render_calendar_image(payload: CalendarRenderPayload) -> bytes:
             header_row_h,
             scale,
             lang,
+            compact=is_compact_horizon,
         )
         day_x_positions.append((col_cursor, this_w))
         prev_month = day_col.target_date.month
         col_cursor += this_w + col_gap
 
-    # 2. Rubrik ovanför vänstra namnkolumnen
-    corner_font = _load_font(FONT_SANS_BOLD, round(11 * scale))
-    corner_txt = "KALENDRAR (A–Ö)"
-    draw.text(
-        (content_left + round(14 * scale), grid_top + round(36 * scale)),
-        corner_txt,
-        fill=theme.text_muted,
-        font=corner_font,
-    )
-    draw.line(
-        (
-            content_left + round(8 * scale),
-            grid_top + header_row_h,
-            content_left + name_col_w - round(8 * scale),
-            grid_top + header_row_h,
-        ),
-        fill=theme.hairline,
-        width=max(1, round(1 * scale)),
-    )
-
-    # 3. Rita varje personrad i svensk bokstavsordning + dess 7 horisontella dagsrutor
+    # 2. Rita varje personrad i svensk bokstavsordning + dess 7 horisontella dagsrutor
     rows_top = grid_top + header_row_h + round(8 * scale)
     rows_avail_h = grid_bottom - rows_top - round(4 * scale)
 
-    if not sorted_people:
+    if not sorted_people and normalized_shared is None:
         empty_font = _load_font(FONT_SERIF_ITALIC, round(24 * scale))
         empty_msg = (
             "Lägg till familjens kalendrar under Konfigurera → Kalendrar & färgsättning"
@@ -2056,14 +3247,26 @@ def render_calendar_image(payload: CalendarRenderPayload) -> bytes:
         )
     else:
         num_people = len(sorted_people)
+        has_shared = normalized_shared is not None
+        total_rows = num_people + (1 if has_shared else 0)
         row_gap = round(10 * scale)
-        row_h = max(
+        shared_extra_gap = round(6 * scale) if (has_shared and num_people > 0) else 0
+        all_weights = [_person_row_weight(person) for person in sorted_people]
+        if normalized_shared is not None:
+            all_weights.append(_shared_row_weight(normalized_shared))
+
+        # Viktad radhöjd: rader med högre max (och faktiskt behov) får mer höjd
+        row_heights = _compute_weighted_row_heights(
+            all_weights,
+            rows_avail_h - row_gap * (total_rows - 1) - shared_extra_gap,
             round(56 * scale),
-            (rows_avail_h - row_gap * (num_people - 1)) // num_people,
         )
 
+        ry = rows_top
         for r_idx, person in enumerate(sorted_people):
-            ry = rows_top + r_idx * (row_h + row_gap)
+            row_h = row_heights[r_idx]
+            if r_idx > 0:
+                ry += row_heights[r_idx - 1] + row_gap
 
             _render_person_name_card(
                 canvas,
@@ -2080,7 +3283,7 @@ def render_calendar_image(payload: CalendarRenderPayload) -> bytes:
                 lang,
             )
 
-            # Horisontell radavdelare tvärs över alla 7 dagar mellan personerna
+            # Horisontell radavdelare tvärs över alla dagar mellan personerna
             if r_idx > 0:
                 sep_y = ry - row_gap // 2
                 for dx, dw in day_x_positions:
@@ -2095,6 +3298,21 @@ def render_calendar_image(payload: CalendarRenderPayload) -> bytes:
                         width=max(1, round(1 * scale)),
                     )
 
+            span_zone_h = _render_person_spanning_bars(
+                canvas,
+                draw,
+                person.spanning_bars,
+                person.color,
+                day_x_positions,
+                ry,
+                row_h,
+                theme,
+                scale,
+                cell_font_scale,
+            )
+            cell_top_y = ry + span_zone_h
+            cell_avail_h = max(round(28 * scale), row_h - span_zone_h)
+
             for d_idx, (dx, dw) in enumerate(day_x_positions):
                 _render_person_day_cell(
                     canvas,
@@ -2104,17 +3322,92 @@ def render_calendar_image(payload: CalendarRenderPayload) -> bytes:
                     d_idx == 0,
                     theme,
                     dx,
-                    ry,
+                    cell_top_y,
                     dw,
-                    row_h,
-                    num_people,
+                    cell_avail_h,
                     scale,
-                    font_scale,
+                    cell_font_scale,
                     lang,
-                    max_events,
+                    person.max_events,
                 )
 
-    # --- Zon 3: Diskret Sidfot ---
+        # Rita den färglösa raden "Gemensam" allra längst ner (alltid sist, med dubbel hårlinje)
+        if normalized_shared is not None:
+            shared_h = row_heights[-1]
+            if num_people > 0:
+                ry += row_heights[num_people - 1] + row_gap + shared_extra_gap
+                # Dubbel tunn hårlinje ovanför raden Gemensam
+                double_sep_y = ry - (row_gap + shared_extra_gap) // 2
+                line_w = max(1, round(1 * scale))
+                line_offset = max(2, round(3 * scale))
+                draw.line(
+                    (
+                        content_left,
+                        double_sep_y - line_offset // 2,
+                        content_left + content_width,
+                        double_sep_y - line_offset // 2,
+                    ),
+                    fill=theme.hairline,
+                    width=line_w,
+                )
+                draw.line(
+                    (
+                        content_left,
+                        double_sep_y + line_offset // 2,
+                        content_left + content_width,
+                        double_sep_y + line_offset // 2,
+                    ),
+                    fill=theme.hairline,
+                    width=line_w,
+                )
+
+            _render_shared_name_card(
+                canvas,
+                draw,
+                normalized_shared,
+                theme,
+                content_left,
+                ry,
+                name_col_w,
+                shared_h,
+                scale,
+                font_scale,
+            )
+            for d_idx, (dx, dw) in enumerate(day_x_positions):
+                _render_shared_day_cell(
+                    canvas,
+                    draw,
+                    normalized_shared.day_cells[d_idx],
+                    d_idx == 0,
+                    theme,
+                    dx,
+                    ry,
+                    dw,
+                    shared_h,
+                    scale,
+                    cell_font_scale,
+                    lang,
+                    normalized_shared.max_events,
+                )
+
+    # --- Zon 3: Elprisgraf över dagens kvartar/timmar (längst ner ovanför sidfoten) ---
+    if has_spot_chart and payload.spot_price_series is not None:
+        chart_top = grid_bottom + chart_gap
+        _render_spot_price_chart(
+            canvas,
+            draw,
+            payload.spot_price_series,
+            theme,
+            content_left,
+            chart_top,
+            content_width,
+            chart_height,
+            name_col_w,
+            col_gap,
+            scale,
+        )
+
+    # --- Zon 4: Diskret Sidfot ---
     footer_font = _load_font(FONT_SANS_REGULAR, round(12 * scale))
     footer_txt = format_updated_footer(payload.rendered_at, lang)
     fw = _text_width(footer_txt, footer_font)

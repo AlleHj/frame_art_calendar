@@ -1,4 +1,4 @@
-# Version: 2026-12-09 - Asynkron Multi-TV Art Mode-klient med per-host lagring och Art Mode-vakt
+# Version: 2026-12-11 - Stöd för snabbt bildval av befintligt content_id vid omstart (async_select_existing_image)
 """Asynkron klientwrapper runt SamsungTVAsyncArt för Samsung The Frame."""
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ from .const import (
     DEFAULT_MATTE,
     DEFAULT_PORT,
     STATUS_ERROR,
+    STATUS_GUEST_MODE,
     STATUS_SYNCED,
     STATUS_TV_OFFLINE,
     STATUS_TV_WATCHING_SKIPPED,
@@ -141,6 +142,9 @@ class SamsungArtClientProtocol(Protocol):
         portrait_matte: str | None = None,
     ) -> None:
         """Ändrar digital passepartout på ett uppladdat konstverk."""
+
+    async def available(self, category: str | None = None) -> list[dict[str, Any]]:
+        """Returnerar tillgängliga konstverk lagrade på Samsung The Frame."""
 
     async def delete_list(self, content_ids: list[str]) -> None:
         """Raderar angivna content_id från TV:ns interna lagring."""
@@ -620,6 +624,193 @@ class FrameArtTVClient:
                     content_id=self.active_content_id,
                     pending_push=True,
                     art_mode_active=False,
+                )
+            finally:
+                if client is not None:
+                    with contextlib.suppress(Exception):
+                        await client.close()
+
+    async def async_select_existing_image(
+        self,
+        *,
+        tv_media_player_entity: str | None = None,
+        force_art_mode: bool = False,
+    ) -> TVPushResult:
+        """Väljer befintligt uppladdat content_id på TV:n utan att ladda upp bilden på nytt.
+
+        Används t.ex. vid omstart av Home Assistant när innehållshashen är oförändrad
+        men vi vill säkerställa att kalendern visas direkt på The Frame.
+        """
+        await self.async_load()
+        existing_id = self.active_content_id
+        if not existing_id:
+            return TVPushResult(
+                status=STATUS_ERROR,
+                content_id=None,
+                pending_push=True,
+                art_mode_active=None,
+                error_reason="Inget sparat bild-ID finns lagrat för denna TV",
+            )
+
+        if not force_art_mode and self._is_media_player_off(tv_media_player_entity):
+            _LOGGER.debug(
+                "Hoppar över bildval på %s eftersom %s är off",
+                self._host,
+                tv_media_player_entity,
+            )
+            return TVPushResult(
+                status=STATUS_TV_OFFLINE,
+                content_id=existing_id,
+                pending_push=True,
+                art_mode_active=False,
+            )
+
+        async with self._lock:
+            client: SamsungArtClientProtocol | None = None
+            try:
+                async with asyncio.timeout(TV_NETWORK_TIMEOUT_SECONDS):
+                    client, token_path, stored_token = await self._async_create_client()
+                    await self._async_connect_client(client, token_path, stored_token)
+
+                    if not await client.supported():
+                        return TVPushResult(
+                            status=STATUS_ERROR,
+                            content_id=existing_id,
+                            pending_push=False,
+                            art_mode_active=False,
+                            error_reason="TV:n saknar stöd för konstläge",
+                        )
+
+                    art_state = str(await client.get_artmode()).strip().lower()
+                    is_art_on = art_state == "on"
+
+                    if not is_art_on:
+                        if force_art_mode:
+                            switched = await client.set_artmode("on")
+                            if not switched:
+                                return TVPushResult(
+                                    status=STATUS_TV_WATCHING_SKIPPED,
+                                    content_id=existing_id,
+                                    pending_push=True,
+                                    art_mode_active=False,
+                                )
+                            is_art_on = True
+                        else:
+                            return TVPushResult(
+                                status=STATUS_TV_WATCHING_SKIPPED,
+                                content_id=existing_id,
+                                pending_push=True,
+                                art_mode_active=False,
+                            )
+
+                    await client.select_image(existing_id, show=True)
+                    return TVPushResult(
+                        status=STATUS_SYNCED,
+                        content_id=existing_id,
+                        pending_push=False,
+                        art_mode_active=True,
+                    )
+
+            except asyncio.CancelledError:
+                raise
+            except _recoverable_tv_errors() as err:
+                if (
+                    client is not None
+                    and "did not send ms.channel.ready" in str(err).lower()
+                ):
+                    with contextlib.suppress(*_recoverable_tv_errors()):
+                        if await client.on():
+                            return TVPushResult(
+                                status=STATUS_TV_WATCHING_SKIPPED,
+                                content_id=existing_id,
+                                pending_push=True,
+                                art_mode_active=False,
+                            )
+
+                _LOGGER.debug(
+                    "Kunde inte välja befintlig bild %s på %s:%s (%s)",
+                    existing_id,
+                    self._host,
+                    self._port,
+                    err,
+                )
+                return TVPushResult(
+                    status=STATUS_TV_OFFLINE,
+                    content_id=existing_id,
+                    pending_push=True,
+                    art_mode_active=False,
+                )
+            finally:
+                if client is not None:
+                    with contextlib.suppress(Exception):
+                        await client.close()
+
+    async def async_select_guest_artwork(
+        self,
+        *,
+        preferred_content_id: str | None = None,
+        tv_media_player_entity: str | None = None,
+    ) -> TVPushResult:
+        """Växlar TV:n till ett befintligt konstverk i Gästläge utan att radera någon bild."""
+        await self.async_load()
+        cleaned_pref = (
+            preferred_content_id.strip()
+            if isinstance(preferred_content_id, str) and preferred_content_id.strip()
+            else None
+        )
+
+        if self._is_media_player_off(tv_media_player_entity):
+            return TVPushResult(
+                status=STATUS_GUEST_MODE,
+                content_id=cleaned_pref or self.active_content_id,
+                pending_push=False,
+                art_mode_active=False,
+            )
+
+        async with self._lock:
+            client: SamsungArtClientProtocol | None = None
+            try:
+                async with asyncio.timeout(TV_NETWORK_TIMEOUT_SECONDS):
+                    client, token_path, stored_token = await self._async_create_client()
+                    await self._async_connect_client(client, token_path, stored_token)
+
+                    target_id = cleaned_pref
+                    if target_id is None and hasattr(client, "available"):
+                        try:
+                            artworks = await client.available()
+                        except _recoverable_tv_errors():
+                            artworks = []
+                        if isinstance(artworks, list):
+                            for item in artworks:
+                                if not isinstance(item, dict):
+                                    continue
+                                cid = str(item.get("content_id") or "").strip()
+                                if cid and cid != self.active_content_id:
+                                    target_id = cid
+                                    break
+
+                    if target_id:
+                        await client.select_image(target_id, show=True)
+                    return TVPushResult(
+                        status=STATUS_GUEST_MODE,
+                        content_id=target_id or self.active_content_id,
+                        pending_push=False,
+                        art_mode_active=True,
+                    )
+            except asyncio.CancelledError:
+                raise
+            except _recoverable_tv_errors() as err:
+                _LOGGER.debug(
+                    "Kunde inte visa gästkonstverk på %s:%s (%s)",
+                    self._host,
+                    self._port,
+                    err,
+                )
+                return TVPushResult(
+                    status=STATUS_GUEST_MODE,
+                    content_id=cleaned_pref or self.active_content_id,
+                    pending_push=False,
+                    art_mode_active=None,
                 )
             finally:
                 if client is not None:
