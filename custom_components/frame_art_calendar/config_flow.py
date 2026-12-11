@@ -1,4 +1,4 @@
-# Version: 2026-12-09 - Fullständigt ConfigFlow och menybaserat OptionsFlow för Väggkalender
+# Version: 2026-12-11 - Stöd för valfri sorteringsordning av familjerader (A–Ö eller egen ordning) i OptionsFlow
 """Konfigurationsflöde (ConfigFlow) och inställningsflöde (OptionsFlow) för Väggkalender."""
 
 from __future__ import annotations
@@ -30,8 +30,11 @@ from homeassistant.helpers.selector import (
 )
 
 from .const import (
+    CAL_MAX_EVENTS_MAX,
+    CAL_MAX_EVENTS_MIN,
     CONF_CAL_COLOR,
     CONF_CAL_LABEL,
+    CONF_CAL_MAX_EVENTS,
     CONF_CAL_SHOW_IN_LEGEND,
     CONF_CALENDAR_CONFIGS,
     CONF_CALENDARS,
@@ -42,6 +45,7 @@ from .const import (
     CONF_ENERGY_TODAY_ENTITY,
     CONF_ENERGY_TODAY_LABEL,
     CONF_FONT_SCALE,
+    CONF_GUEST_MODE_CONTENT_ID,
     CONF_HOST,
     CONF_HOUSE_POWER_ENTITY,
     CONF_HOUSE_POWER_LABEL,
@@ -58,12 +62,19 @@ from .const import (
     CONF_REFRESH_INTERVAL,
     CONF_RESOLUTION,
     CONF_SEASONAL_SANTA,
+    CONF_SHARED_CALENDAR,
+    CONF_SHARED_HIDE_ON_HOLIDAYS,
+    CONF_SHARED_LABEL,
+    CONF_SHARED_MAX_EVENTS,
     CONF_SHOW_WEEK_NUMBERS,
+    CONF_SORT_CALENDARS_ALPHABETICALLY,
     CONF_SPOT_PRICE_ENTITY,
     CONF_SPOT_PRICE_LABEL,
     CONF_THEME,
     CONF_TV_MEDIA_PLAYER,
     CONF_WEATHER_ENTITY,
+    CONF_WINDOW_DAYS,
+    DEFAULT_CAL_MAX_EVENTS,
     DEFAULT_COST_TODAY_LABEL,
     DEFAULT_ENERGY_MONTH_LABEL,
     DEFAULT_ENERGY_TODAY_LABEL,
@@ -71,15 +82,19 @@ from .const import (
     DEFAULT_HOUSE_POWER_LABEL,
     DEFAULT_INDOOR_LABEL,
     DEFAULT_MATTE,
-    DEFAULT_MAX_EVENTS_PER_DAY,
     DEFAULT_OUTDOOR_LABEL,
     DEFAULT_PORT,
     DEFAULT_REFRESH_INTERVAL,
     DEFAULT_RESOLUTION,
     DEFAULT_SEASONAL_SANTA,
+    DEFAULT_SHARED_HIDE_ON_HOLIDAYS,
+    DEFAULT_SHARED_LABEL,
+    DEFAULT_SHARED_MAX_EVENTS,
     DEFAULT_SHOW_WEEK_NUMBERS,
+    DEFAULT_SORT_CALENDARS_ALPHABETICALLY,
     DEFAULT_SPOT_PRICE_LABEL,
     DEFAULT_THEME,
+    DEFAULT_WINDOW_DAYS,
     DOMAIN,
     FONT_SCALE_COMPACT,
     FONT_SCALE_LARGE,
@@ -90,7 +105,10 @@ from .const import (
     SANTA_MODE_OPTIONS,
     SCANDINAVIAN_PALETTE,
     THEME_OPTIONS,
+    WINDOW_DAYS_OPTIONS,
     hex_to_rgb,
+    normalize_max_events,
+    normalize_window_days,
     rgb_to_hex,
     slugify_host,
 )
@@ -322,10 +340,16 @@ class FrameArtCalendarOptionsFlow(OptionsFlow):
         self._selected_calendars: list[str] = []
         self._calendar_index: int = 0
         self._updated_calendar_configs: dict[str, dict[str, Any]] = {}
+        self._sort_alphabetically: bool = DEFAULT_SORT_CALENDARS_ALPHABETICALLY
 
     def _merged_options(self, updates: Mapping[str, Any]) -> dict[str, Any]:
-        """Slår samman nya inställningsvärden med befintliga entry.options."""
+        """Slår samman nya inställningsvärden med befintliga entry.options.
+
+        Den utfasade globala nyckeln ``max_events_per_day`` rensas bort ofarligt vid
+        varje sparning eftersom gränsen numera ställs in per kalender.
+        """
         merged = dict(self.config_entry.options)
+        merged.pop(CONF_MAX_EVENTS_PER_DAY, None)
         merged.update(updates)
         return merged
 
@@ -340,6 +364,7 @@ class FrameArtCalendarOptionsFlow(OptionsFlow):
             menu_options=[
                 "tv_settings",
                 "calendars",
+                "shared",
                 "sensors",
                 "energy",
                 "appearance",
@@ -368,6 +393,10 @@ class FrameArtCalendarOptionsFlow(OptionsFlow):
             get_effective_option(self.config_entry, CONF_MAC_ADDRESS, "") or ""
         )
         current_mp = get_effective_option(self.config_entry, CONF_TV_MEDIA_PLAYER)
+        current_guest_id = str(
+            get_effective_option(self.config_entry, CONF_GUEST_MODE_CONTENT_ID, "")
+            or ""
+        )
 
         if user_input is not None:
             new_host = str(user_input[CONF_HOST]).strip()
@@ -376,6 +405,9 @@ class FrameArtCalendarOptionsFlow(OptionsFlow):
             new_matte = str(user_input.get(CONF_MATTE, DEFAULT_MATTE))
             new_mac = str(user_input.get(CONF_MAC_ADDRESS, "")).strip()
             new_mp = str(user_input.get(CONF_TV_MEDIA_PLAYER, "")).strip() or None
+            new_guest_id = (
+                str(user_input.get(CONF_GUEST_MODE_CONTENT_ID, "")).strip() or None
+            )
 
             host_changed = slugify_host(new_host) != slugify_host(current_host)
             port_changed = new_port != current_port
@@ -411,6 +443,7 @@ class FrameArtCalendarOptionsFlow(OptionsFlow):
                         CONF_MATTE: new_matte,
                         CONF_MAC_ADDRESS: new_mac,
                         CONF_TV_MEDIA_PLAYER: new_mp,
+                        CONF_GUEST_MODE_CONTENT_ID: new_guest_id,
                     }
                 )
                 return self.async_create_entry(title="", data=updated)
@@ -461,6 +494,10 @@ class FrameArtCalendarOptionsFlow(OptionsFlow):
                     CONF_TV_MEDIA_PLAYER,
                     form_defaults.get(CONF_TV_MEDIA_PLAYER, current_mp),
                 ): EntitySelector(EntitySelectorConfig(domain="media_player")),
+                _optional_suggested(
+                    CONF_GUEST_MODE_CONTENT_ID,
+                    form_defaults.get(CONF_GUEST_MODE_CONTENT_ID, current_guest_id),
+                ): TextSelector(),
             }
         )
         return self.async_show_form(
@@ -477,9 +514,22 @@ class FrameArtCalendarOptionsFlow(OptionsFlow):
         current_cals = list(
             get_effective_option(self.config_entry, CONF_CALENDARS, []) or []
         )
+        current_sort = bool(
+            get_effective_option(
+                self.config_entry,
+                CONF_SORT_CALENDARS_ALPHABETICALLY,
+                DEFAULT_SORT_CALENDARS_ALPHABETICALLY,
+            )
+        )
 
         if user_input is not None:
             raw_selected = user_input.get(CONF_CALENDARS) or []
+            self._sort_alphabetically = bool(
+                user_input.get(
+                    CONF_SORT_CALENDARS_ALPHABETICALLY,
+                    current_sort,
+                )
+            )
             # Behåll ordning men ta bort eventuella dubbletter
             deduped: list[str] = []
             for entity_id in raw_selected:
@@ -496,6 +546,7 @@ class FrameArtCalendarOptionsFlow(OptionsFlow):
                     {
                         CONF_CALENDARS: [],
                         CONF_CALENDAR_CONFIGS: {},
+                        CONF_SORT_CALENDARS_ALPHABETICALLY: self._sort_alphabetically,
                     }
                 )
                 return self.async_create_entry(title="", data=updated)
@@ -510,6 +561,10 @@ class FrameArtCalendarOptionsFlow(OptionsFlow):
                 ): EntitySelector(
                     EntitySelectorConfig(domain="calendar", multiple=True)
                 ),
+                vol.Required(
+                    CONF_SORT_CALENDARS_ALPHABETICALLY,
+                    default=current_sort,
+                ): BooleanSelector(),
             }
         )
         return self.async_show_form(step_id="calendars", data_schema=schema)
@@ -518,7 +573,7 @@ class FrameArtCalendarOptionsFlow(OptionsFlow):
         self,
         user_input: dict[str, Any] | None = None,
     ) -> ConfigFlowResult:
-        """Menyval 2 (Steg 2): Konfigurera etikett, nordisk färg och legend per kalender."""
+        """Menyval 2 (Steg 2): Konfigurera etikett, färg, legend och max händelser per kalender."""
         existing_configs: dict[str, Any] = dict(
             get_effective_option(self.config_entry, CONF_CALENDAR_CONFIGS, {}) or {}
         )
@@ -538,6 +593,11 @@ class FrameArtCalendarOptionsFlow(OptionsFlow):
         default_show_legend = bool(
             saved_cfg.get(CONF_CAL_SHOW_IN_LEGEND, not is_holiday)
         )
+        # Sparat max antal händelser per dag (defensivt tolkat, annars standard 2)
+        default_max_events = normalize_max_events(
+            saved_cfg.get(CONF_CAL_MAX_EVENTS),
+            DEFAULT_CAL_MAX_EVENTS,
+        )
 
         if user_input is not None:
             chosen_label = (
@@ -551,11 +611,16 @@ class FrameArtCalendarOptionsFlow(OptionsFlow):
             chosen_legend = bool(
                 user_input.get(CONF_CAL_SHOW_IN_LEGEND, default_show_legend)
             )
+            chosen_max_events = normalize_max_events(
+                user_input.get(CONF_CAL_MAX_EVENTS),
+                default_max_events,
+            )
 
             self._updated_calendar_configs[cal_entity] = {
                 CONF_CAL_LABEL: chosen_label,
                 CONF_CAL_COLOR: chosen_hex,
                 CONF_CAL_SHOW_IN_LEGEND: chosen_legend,
+                CONF_CAL_MAX_EVENTS: chosen_max_events,
             }
             self._calendar_index += 1
 
@@ -564,6 +629,7 @@ class FrameArtCalendarOptionsFlow(OptionsFlow):
                     {
                         CONF_CALENDARS: list(self._selected_calendars),
                         CONF_CALENDAR_CONFIGS: dict(self._updated_calendar_configs),
+                        CONF_SORT_CALENDARS_ALPHABETICALLY: self._sort_alphabetically,
                     }
                 )
                 return self.async_create_entry(title="", data=updated)
@@ -579,6 +645,17 @@ class FrameArtCalendarOptionsFlow(OptionsFlow):
                     CONF_CAL_SHOW_IN_LEGEND,
                     default=default_show_legend,
                 ): BooleanSelector(),
+                vol.Required(
+                    CONF_CAL_MAX_EVENTS,
+                    default=default_max_events,
+                ): NumberSelector(
+                    NumberSelectorConfig(
+                        min=CAL_MAX_EVENTS_MIN,
+                        max=CAL_MAX_EVENTS_MAX,
+                        step=1,
+                        mode=NumberSelectorMode.BOX,
+                    )
+                ),
             }
         )
         return self.async_show_form(
@@ -591,6 +668,96 @@ class FrameArtCalendarOptionsFlow(OptionsFlow):
             },
             last_step=(self._calendar_index == len(self._selected_calendars) - 1),
         )
+
+    async def async_step_shared(
+        self,
+        user_input: dict[str, Any] | None = None,
+    ) -> ConfigFlowResult:
+        """Menyval: Konfigurera den neutrala raden 'Gemensam' längst ner i kalendern."""
+        current_cal = get_effective_option(self.config_entry, CONF_SHARED_CALENDAR)
+        current_label = str(
+            get_effective_option(
+                self.config_entry,
+                CONF_SHARED_LABEL,
+                DEFAULT_SHARED_LABEL,
+            )
+            or DEFAULT_SHARED_LABEL
+        )
+        current_max = normalize_max_events(
+            get_effective_option(
+                self.config_entry,
+                CONF_SHARED_MAX_EVENTS,
+                DEFAULT_SHARED_MAX_EVENTS,
+            ),
+            DEFAULT_SHARED_MAX_EVENTS,
+        )
+        current_hide_holidays = bool(
+            get_effective_option(
+                self.config_entry,
+                CONF_SHARED_HIDE_ON_HOLIDAYS,
+                DEFAULT_SHARED_HIDE_ON_HOLIDAYS,
+            )
+        )
+
+        if user_input is not None:
+            raw_cal = user_input.get(CONF_SHARED_CALENDAR)
+            cleaned_cal = (
+                str(raw_cal).strip()
+                if isinstance(raw_cal, str) and raw_cal.strip()
+                else None
+            )
+            cleaned_label = (
+                str(user_input.get(CONF_SHARED_LABEL, "")).strip()
+                or DEFAULT_SHARED_LABEL
+            )
+            chosen_max = normalize_max_events(
+                user_input.get(CONF_SHARED_MAX_EVENTS),
+                DEFAULT_SHARED_MAX_EVENTS,
+            )
+            hide_holidays = bool(
+                user_input.get(
+                    CONF_SHARED_HIDE_ON_HOLIDAYS,
+                    DEFAULT_SHARED_HIDE_ON_HOLIDAYS,
+                )
+            )
+            updated = self._merged_options(
+                {
+                    CONF_SHARED_CALENDAR: cleaned_cal,
+                    CONF_SHARED_LABEL: cleaned_label,
+                    CONF_SHARED_MAX_EVENTS: chosen_max,
+                    CONF_SHARED_HIDE_ON_HOLIDAYS: hide_holidays,
+                }
+            )
+            return self.async_create_entry(title="", data=updated)
+
+        schema = vol.Schema(
+            {
+                _optional_suggested(
+                    CONF_SHARED_CALENDAR,
+                    current_cal,
+                ): EntitySelector(EntitySelectorConfig(domain="calendar")),
+                vol.Required(
+                    CONF_SHARED_LABEL,
+                    default=current_label,
+                ): TextSelector(),
+                vol.Required(
+                    CONF_SHARED_MAX_EVENTS,
+                    default=current_max,
+                ): NumberSelector(
+                    NumberSelectorConfig(
+                        min=CAL_MAX_EVENTS_MIN,
+                        max=CAL_MAX_EVENTS_MAX,
+                        step=1,
+                        mode=NumberSelectorMode.BOX,
+                    )
+                ),
+                vol.Required(
+                    CONF_SHARED_HIDE_ON_HOLIDAYS,
+                    default=current_hide_holidays,
+                ): BooleanSelector(),
+            }
+        )
+        return self.async_show_form(step_id="shared", data_schema=schema)
 
     async def async_step_sensors(
         self,
@@ -825,11 +992,8 @@ class FrameArtCalendarOptionsFlow(OptionsFlow):
                             DEFAULT_SHOW_WEEK_NUMBERS,
                         )
                     ),
-                    CONF_MAX_EVENTS_PER_DAY: int(
-                        user_input.get(
-                            CONF_MAX_EVENTS_PER_DAY,
-                            DEFAULT_MAX_EVENTS_PER_DAY,
-                        )
+                    CONF_WINDOW_DAYS: normalize_window_days(
+                        user_input.get(CONF_WINDOW_DAYS, DEFAULT_WINDOW_DAYS)
                     ),
                     CONF_SEASONAL_SANTA: str(
                         user_input.get(
@@ -880,6 +1044,24 @@ class FrameArtCalendarOptionsFlow(OptionsFlow):
                     )
                 ),
                 vol.Required(
+                    CONF_WINDOW_DAYS,
+                    default=str(
+                        normalize_window_days(
+                            get_effective_option(
+                                self.config_entry,
+                                CONF_WINDOW_DAYS,
+                                DEFAULT_WINDOW_DAYS,
+                            )
+                        )
+                    ),
+                ): SelectSelector(
+                    SelectSelectorConfig(
+                        options=list(WINDOW_DAYS_OPTIONS),
+                        translation_key="window_days",
+                        mode=SelectSelectorMode.DROPDOWN,
+                    )
+                ),
+                vol.Required(
                     CONF_REFRESH_INTERVAL,
                     default=int(
                         get_effective_option(
@@ -906,23 +1088,6 @@ class FrameArtCalendarOptionsFlow(OptionsFlow):
                         )
                     ),
                 ): BooleanSelector(),
-                vol.Required(
-                    CONF_MAX_EVENTS_PER_DAY,
-                    default=int(
-                        get_effective_option(
-                            self.config_entry,
-                            CONF_MAX_EVENTS_PER_DAY,
-                            DEFAULT_MAX_EVENTS_PER_DAY,
-                        )
-                    ),
-                ): NumberSelector(
-                    NumberSelectorConfig(
-                        min=3,
-                        max=15,
-                        step=1,
-                        mode=NumberSelectorMode.BOX,
-                    )
-                ),
                 vol.Required(
                     CONF_SEASONAL_SANTA,
                     default=str(

@@ -39,6 +39,7 @@
         "menu_options": {
           "tv_settings": "TV-anslutning & skärmupplösning",
           "calendars": "Kalendrar & färgsättning",
+          "shared": "Gemensam (schema, läxor & övrigt)",
           "sensors": "Klimat, väder & namnsdagar",
           "energy": "Elförbrukning, elpris & kostnad",
           "appearance": "Grafisk stil & uppdateringsintervall"
@@ -53,19 +54,25 @@
           "resolution": "Skärmupplösning",
           "matte": "Digital passepartout (ram)",
           "mac_address": "MAC-adress (valfri)",
-          "tv_media_player_entity": "Mediaspelarentitet för TV:n (valfri)"
+          "tv_media_player_entity": "Mediaspelarentitet för TV:n (valfri)",
+          "guest_mode_content_id": "Konstverks-ID för Gästläge (valfri)"
         },
         "data_description": {
           "host": "Vid byte av IP-adress görs ny parningskontroll och bildhistoriken för den nya TV:n hålls isolerad.",
           "matte": "Välj Ingen för att låta väggkalendern fylla 100 % av skärmytan.",
-          "tv_media_player_entity": "Valfri mediaspelarentitet för att hoppa över uppladdning när TV:n är avstängd."
+          "tv_media_player_entity": "Valfri mediaspelarentitet för att hoppa över uppladdning när TV:n är avstängd.",
+          "guest_mode_content_id": "Valfritt content_id på TV:n som visas när Gästläge slås på. Lämna tomt för att välja ett befintligt konstverk automatiskt."
         }
       },
       "calendars": {
         "title": "Välj kalendrar",
-        "description": "Välj vilka kalendrar i Home Assistant som ska ingå i den 7-dagars rullande familjevyn.",
+        "description": "Välj vilka kalendrar i Home Assistant som ska ingå i den rullande familjevyn.",
         "data": {
-          "calendars": "Kalendrar"
+          "calendars": "Kalendrar",
+          "sort_calendars_alphabetically": "Sortera kalendrar i bokstavsordning (A–Ö)"
+        },
+        "data_description": {
+          "sort_calendars_alphabetically": "Avmarkera för att visa familjeraderna i exakt den ordning du valt kalendrarna ovan."
         }
       },
       "calendar_detail": {
@@ -74,7 +81,26 @@
         "data": {
           "label": "Visningsnamn / kort etikett",
           "color": "Accentfärg",
-          "show_in_legend": "Visa som egen personrad till vänster (avmarkera för helgdagar i dagshuvudet)"
+          "show_in_legend": "Visa som egen personrad till vänster (avmarkera för helgdagar i dagshuvudet)",
+          "max_events": "Max antal händelser per dag"
+        },
+        "data_description": {
+          "max_events": "Hur många händelser som högst visas per dagsruta för denna kalender (1–8, standard 2). Fler händelser sammanfattas som ”+N till”. Radhöjden fördelas proportionellt så att kalendrar med lägre max får lägre rader."
+        }
+      },
+      "shared": {
+        "title": "Gemensam (schema, läxor & annat)",
+        "description": "Koppla en valfri kalender för familjens neutrala, färglösa rad längst ner i kalendern. Lämna kalendern tom för att dölja raden.",
+        "data": {
+          "shared_calendar": "Kalender för Gemensam (valfri)",
+          "shared_label": "Radnamn",
+          "shared_max_events": "Max antal rader per dag",
+          "shared_hide_on_holidays": "Dölj schema på röda dagar & lov"
+        },
+        "data_description": {
+          "shared_calendar": "Använd t.ex. en Local Calendar i Home Assistant med formatet 'Namn: Skola' eller 'Vera: Glosor kap. 3'.",
+          "shared_max_events": "Hur många poster som högst visas per dag (1–8, standard 4). Styr även radens relativa höjd.",
+          "shared_hide_on_holidays": "Döljer automatiskt poster i kategorin SCHEMA på röda dagar samt dagar med lov, studiedag eller ledig."
         }
       },
       "sensors": {
@@ -117,12 +143,13 @@
         "data": {
           "theme": "Konsttema",
           "font_scale": "Textstorlek",
+          "window_days": "Tidshorisont (antal dagar)",
           "refresh_interval_minutes": "Uppdateringsintervall (minuter)",
           "show_week_numbers": "Visa veckonummer i sidhuvudet",
-          "max_events_per_day": "Max antal synliga händelser per ruta",
           "seasonal_santa": "Juldetalj: Smygande hustomte"
         },
         "data_description": {
+          "window_days": "Välj 5 dagar för extra breda kolumner på mindre skärmar, 7 dagar (standard) eller 14 dagar för tvåveckorsöversikt.",
           "seasonal_santa": "Låter en liten skandinavisk hustomte med lykta och kälke vandra längs sidhuvudets horisontlinje från morgon till kväll utan extra skärmblinkningar."
         }
       }
@@ -169,6 +196,13 @@
         "large": "Stor (1,15×)"
       }
     },
+    "window_days": {
+      "options": {
+        "5": "5 dagar (extra breda kolumner)",
+        "7": "7 dagar (standard)",
+        "14": "14 dagar (tvåveckorsvy)"
+      }
+    },
     "seasonal_santa": {
       "options": {
         "december": "Automatiskt i december (standard)",
@@ -189,6 +223,9 @@
       },
       "art_mode": {
         "name": "Konstläge"
+      },
+      "guest_mode": {
+        "name": "Gästläge"
       }
     },
     "sensor": {
@@ -199,6 +236,7 @@
           "tv_watching_skipped": "TV-tittande (väntar)",
           "tv_offline": "TV avstängd",
           "paused": "Pausad",
+          "guest_mode": "Gästläge (konstverk)",
           "error": "Fel"
         },
         "state_attributes": {

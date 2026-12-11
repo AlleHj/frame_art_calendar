@@ -1,4 +1,4 @@
-# Version: 2026-12-09 - Enhetstester för ConfigFlow och menybaserat OptionsFlow
+# Version: 2026-12-11 - Enhetstester för ConfigFlow, OptionsFlow och max händelser per kalender
 """Enhetstester för Task 4: nyinstallation, TV-byte, kalenderfärger, namnsdag och teman."""
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components.frame_art_calendar.const import (
     CONF_CAL_COLOR,
     CONF_CAL_LABEL,
+    CONF_CAL_MAX_EVENTS,
     CONF_CAL_SHOW_IN_LEGEND,
     CONF_CALENDAR_CONFIGS,
     CONF_CALENDARS,
@@ -329,6 +330,7 @@ async def test_options_flow_calendars_sensors_and_appearance(
             CONF_CAL_LABEL: "Helgdagar",
             CONF_CAL_COLOR: [184, 74, 57],
             CONF_CAL_SHOW_IN_LEGEND: False,
+            CONF_CAL_MAX_EVENTS: 5,
         },
     )
     assert cal_done["type"] is FlowResultType.CREATE_ENTRY
@@ -337,11 +339,14 @@ async def test_options_flow_calendars_sensors_and_appearance(
         CONF_CAL_LABEL: "Alexander",
         CONF_CAL_COLOR: "#5F8575",
         CONF_CAL_SHOW_IN_LEGEND: True,
+        # Inget eget värde angivet -> standard 2 händelser per dag
+        CONF_CAL_MAX_EVENTS: 2,
     }
     assert saved_cals["calendar.svenska_helgdagar"] == {
         CONF_CAL_LABEL: "Helgdagar",
         CONF_CAL_COLOR: SCANDINAVIAN_PALETTE[7],
         CONF_CAL_SHOW_IN_LEGEND: False,
+        CONF_CAL_MAX_EVENTS: 5,
     }
 
     # --- Menyval 3: Klimat, väder & namnsdagar ---
@@ -420,6 +425,10 @@ async def test_options_flow_calendars_sensors_and_appearance(
     assert entry.options[CONF_ENERGY_MONTH_LABEL] == "Köpt månad"
 
     # --- Menyval 4: Grafisk stil & Uppdateringsintervall ---
+    # Simulera ett gammalt sparat globalt värde som ska rensas vid nästa sparning
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, CONF_MAX_EVENTS_PER_DAY: 6}
+    )
     menu3 = await hass.config_entries.options.async_init(entry.entry_id)
     app_step = await hass.config_entries.options.async_configure(
         menu3["flow_id"],
@@ -432,7 +441,6 @@ async def test_options_flow_calendars_sensors_and_appearance(
             CONF_FONT_SCALE: FONT_SCALE_LARGE,
             CONF_REFRESH_INTERVAL: 10,
             CONF_SHOW_WEEK_NUMBERS: False,
-            CONF_MAX_EVENTS_PER_DAY: 6,
             CONF_SEASONAL_SANTA: SANTA_MODE_ALWAYS,
         },
     )
@@ -441,7 +449,10 @@ async def test_options_flow_calendars_sensors_and_appearance(
     assert entry.options[CONF_FONT_SCALE] == FONT_SCALE_LARGE
     assert entry.options[CONF_REFRESH_INTERVAL] == 10
     assert entry.options[CONF_SHOW_WEEK_NUMBERS] is False
-    assert entry.options[CONF_MAX_EVENTS_PER_DAY] == 6
+    # Den utfasade globala nyckeln ska ha rensats bort
+    assert CONF_MAX_EVENTS_PER_DAY not in entry.options
+    # Appearance-formuläret ska inte längre innehålla det globala fältet
+    assert CONF_MAX_EVENTS_PER_DAY not in app_step["data_schema"].schema
     assert entry.options[CONF_SEASONAL_SANTA] == SANTA_MODE_ALWAYS
 
     # Verifiera även tömning av kalenderlistan

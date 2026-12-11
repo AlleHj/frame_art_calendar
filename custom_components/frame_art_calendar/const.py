@@ -1,4 +1,4 @@
-# Version: 2026-12-09 - Grundkonstanter, upplösningsprofiler, skandinavisk färgpalett och 100 % svenska språktabeller
+# Version: 2026-12-11 - Valbar tidshorisont (5/7/14 dagar), valfri radsortering och per-kalender max händelser
 """Konstanter, konfigurationsnycklar och trådsäkra språkhjälpare för Väggkalender."""
 
 from __future__ import annotations
@@ -38,12 +38,23 @@ CONF_RESOLUTION: Final[str] = "resolution"
 CONF_MAC_ADDRESS: Final[str] = "mac_address"
 CONF_TV_MEDIA_PLAYER: Final[str] = "tv_media_player_entity"
 CONF_MATTE: Final[str] = "matte"
+CONF_GUEST_MODE_CONTENT_ID: Final[str] = "guest_mode_content_id"
 
 CONF_CALENDARS: Final[str] = "calendars"
 CONF_CALENDAR_CONFIGS: Final[str] = "calendar_configs"
 CONF_CAL_LABEL: Final[str] = "label"
 CONF_CAL_COLOR: Final[str] = "color"
 CONF_CAL_SHOW_IN_LEGEND: Final[str] = "show_in_legend"
+# Max antal synliga händelser per dag och ruta – sparas per kalender i CONF_CALENDAR_CONFIGS
+CONF_CAL_MAX_EVENTS: Final[str] = "max_events"
+# Styr om familjeraderna sorteras i svensk bokstavsordning (A–Ö) eller i vald ordning
+CONF_SORT_CALENDARS_ALPHABETICALLY: Final[str] = "sort_calendars_alphabetically"
+
+# Inställningar för den neutrala raden "Gemensam" (schema, läxor, ta med & övrigt)
+CONF_SHARED_CALENDAR: Final[str] = "shared_calendar"
+CONF_SHARED_LABEL: Final[str] = "shared_label"
+CONF_SHARED_MAX_EVENTS: Final[str] = "shared_max_events"
+CONF_SHARED_HIDE_ON_HOLIDAYS: Final[str] = "shared_hide_on_holidays"
 
 CONF_NAMEDAY_ENTITY: Final[str] = "nameday_entity"
 CONF_OUTDOOR_TEMP_ENTITY: Final[str] = "outdoor_temp_entity"
@@ -66,6 +77,9 @@ CONF_THEME: Final[str] = "theme"
 CONF_FONT_SCALE: Final[str] = "font_scale"
 CONF_REFRESH_INTERVAL: Final[str] = "refresh_interval_minutes"
 CONF_SHOW_WEEK_NUMBERS: Final[str] = "show_week_numbers"
+CONF_WINDOW_DAYS: Final[str] = "window_days"
+# Utfasad global options-nyckel (ersatt av CONF_CAL_MAX_EVENTS per kalender).
+# Behålls endast för att känna igen gamla sparade värden – den läses aldrig vid rendering.
 CONF_MAX_EVENTS_PER_DAY: Final[str] = "max_events_per_day"
 CONF_SEASONAL_SANTA: Final[str] = "seasonal_santa"
 
@@ -88,7 +102,69 @@ DEFAULT_THEME: Final[str] = "nordic_linen"
 DEFAULT_FONT_SCALE: Final[str] = "normal"
 DEFAULT_REFRESH_INTERVAL: Final[int] = 15
 DEFAULT_SHOW_WEEK_NUMBERS: Final[bool] = True
-DEFAULT_MAX_EVENTS_PER_DAY: Final[int] = 8
+DEFAULT_WINDOW_DAYS: Final[int] = 7
+WINDOW_DAYS_VALUES: Final[tuple[int, ...]] = (5, 7, 14)
+WINDOW_DAYS_OPTIONS: Final[tuple[str, ...]] = ("5", "7", "14")
+DEFAULT_SORT_CALENDARS_ALPHABETICALLY: Final[bool] = True
+# Max antal händelser per dag: standard för personkalendrar resp. raden "Gemensam"
+DEFAULT_CAL_MAX_EVENTS: Final[int] = 2
+DEFAULT_SHARED_MAX_EVENTS: Final[int] = 4
+DEFAULT_SHARED_LABEL: Final[str] = "Gemensam"
+DEFAULT_SHARED_HIDE_ON_HOLIDAYS: Final[bool] = True
+
+# Kategorier och svenska nyckelord för raden "Gemensam"
+SHARED_CAT_SCHEMA: Final[str] = "schema"
+SHARED_CAT_HOMEWORK: Final[str] = "homework"
+SHARED_CAT_PACK: Final[str] = "pack"
+SHARED_CAT_OTHER: Final[str] = "other"
+
+SHARED_CATEGORY_ORDER: Final[tuple[str, ...]] = (
+    SHARED_CAT_SCHEMA,
+    SHARED_CAT_HOMEWORK,
+    SHARED_CAT_PACK,
+    SHARED_CAT_OTHER,
+)
+
+SHARED_CATEGORY_TITLES: Final[dict[str, str]] = {
+    SHARED_CAT_SCHEMA: "SCHEMA",
+    SHARED_CAT_HOMEWORK: "LÄXOR",
+    SHARED_CAT_PACK: "TA MED",
+    SHARED_CAT_OTHER: "ÖVRIGT",
+}
+
+SHARED_KEYWORDS_SCHEMA: Final[tuple[str, ...]] = (
+    "skola",
+    "fritids",
+    "förskola",
+    "dagis",
+    "lektion",
+)
+SHARED_KEYWORDS_HOMEWORK: Final[tuple[str, ...]] = (
+    "läxa",
+    "läxor",
+    "prov",
+    "glosor",
+    "läsläxa",
+    "inlämning",
+)
+SHARED_KEYWORDS_PACK: Final[tuple[str, ...]] = (
+    "matsäck",
+    "gympakläder",
+    "gympa",
+    "ombyte",
+    "utflykt",
+    "ta med",
+    "badkläder",
+    "regnkläder",
+)
+SHARED_HOLIDAY_LEAVE_KEYWORDS: Final[tuple[str, ...]] = (
+    "lov",
+    "studiedag",
+    "ledig",
+    "klämdag",
+)
+CAL_MAX_EVENTS_MIN: Final[int] = 1
+CAL_MAX_EVENTS_MAX: Final[int] = 8
 DEFAULT_SEASONAL_SANTA: Final[str] = SANTA_MODE_DECEMBER
 DEFAULT_OUTDOOR_LABEL: Final[str] = "Ute"
 DEFAULT_INDOOR_LABEL: Final[str] = "Inne"
@@ -166,6 +242,7 @@ STATUS_SYNCED: Final[str] = "synced"
 STATUS_TV_WATCHING_SKIPPED: Final[str] = "tv_watching_skipped"
 STATUS_TV_OFFLINE: Final[str] = "tv_offline"
 STATUS_PAUSED: Final[str] = "paused"
+STATUS_GUEST_MODE: Final[str] = "guest_mode"
 STATUS_ERROR: Final[str] = "error"
 
 STATUS_OPTIONS: Final[list[str]] = [
@@ -173,6 +250,7 @@ STATUS_OPTIONS: Final[list[str]] = [
     STATUS_TV_WATCHING_SKIPPED,
     STATUS_TV_OFFLINE,
     STATUS_PAUSED,
+    STATUS_GUEST_MODE,
     STATUS_ERROR,
 ]
 
@@ -218,6 +296,28 @@ MONTHS_SHORT_SV: Final[tuple[str, ...]] = (
 )
 
 
+WEEKDAYS_SHORT_SV: Final[tuple[str, ...]] = (
+    "Mån",
+    "Tis",
+    "Ons",
+    "Tor",
+    "Fre",
+    "Lör",
+    "Sön",
+)
+
+
+def normalize_window_days(value: object) -> int:
+    """Normaliserar vald tidshorisont till ett giltigt värde (5, 7 eller 14 dagar)."""
+    if value is None or isinstance(value, bool):
+        return DEFAULT_WINDOW_DAYS
+    try:
+        parsed = int(float(str(value).strip()))
+    except (TypeError, ValueError, OverflowError):
+        return DEFAULT_WINDOW_DAYS
+    return parsed if parsed in WINDOW_DAYS_VALUES else DEFAULT_WINDOW_DAYS
+
+
 def normalize_language(language: str | None = None) -> str:
     """Returnerar alltid 'sv' så att väggkalendern alltid visas på svenska oavsett serverspråk."""
     del language
@@ -233,10 +333,19 @@ def format_header_date(target_date: date, language: str = "sv") -> str:
 
 
 def format_column_day_label(
-    day_offset: int, target_date: date, language: str = "sv"
+    day_offset: int,
+    target_date: date,
+    language: str = "sv",
+    *,
+    compact: bool = False,
 ) -> str:
-    """Formaterar kolumnhuvudets övre versalrad på svenska (t.ex. 'IDAG · ONSDAG')."""
+    """Formaterar kolumnhuvudets övre versalrad på svenska (t.ex. 'IDAG · ONSDAG' eller 'MÅN')."""
     del language
+    if compact:
+        short_wd = WEEKDAYS_SHORT_SV[target_date.weekday()].upper()
+        if day_offset == 0:
+            return f"IDAG · {short_wd}"
+        return short_wd
     weekday = WEEKDAYS_SV[target_date.weekday()].upper()
     if day_offset == 0:
         return f"IDAG · {weekday}"
@@ -330,3 +439,24 @@ def rgb_to_hex(rgb: tuple[int, int, int] | list[int]) -> str:
         return SCANDINAVIAN_PALETTE[0]
     r, g, b = (max(0, min(255, int(channel))) for channel in rgb)
     return f"#{r:02X}{g:02X}{b:02X}"
+
+
+def normalize_max_events(value: object, default: int = DEFAULT_CAL_MAX_EVENTS) -> int:
+    """Tolkar ett sparat "max antal händelser per dag" defensivt.
+
+    Args:
+        value: Rått värde från options/calendar_configs (int, float, sträng eller None).
+        default: Värde som används om ``value`` saknas eller inte är numeriskt.
+
+    Returns:
+        Ett heltal begränsat till intervallet CAL_MAX_EVENTS_MIN–CAL_MAX_EVENTS_MAX.
+    """
+    # bool är en subklass av int i Python och ska inte tolkas som 0/1 händelser
+    if value is None or isinstance(value, bool):
+        parsed = default
+    else:
+        try:
+            parsed = int(float(str(value).strip()))
+        except (TypeError, ValueError, OverflowError):
+            parsed = default
+    return max(CAL_MAX_EVENTS_MIN, min(CAL_MAX_EVENTS_MAX, parsed))

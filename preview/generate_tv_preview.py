@@ -1,4 +1,4 @@
-# Version: 2026-12-10 - Generator för pixel-exakt Samsung The Frame HTML-förhandsgranskning
+# Version: 2026-12-11 - Förhandsgranskning med väderprognos, tidsfokus, flerdagarsband, Gemensam-rad och elpris-kvartsgraf
 """Genererar en fristående HTML-förhandsgranskning direkt från Pillow-motorn i renderer.py."""
 
 from __future__ import annotations
@@ -14,6 +14,10 @@ try:
         INTEGRATION_VERSION,
         RESOLUTION_FHD,
         SCANDINAVIAN_PALETTE,
+        SHARED_CAT_HOMEWORK,
+        SHARED_CAT_OTHER,
+        SHARED_CAT_PACK,
+        SHARED_CAT_SCHEMA,
         THEME_CHARCOAL_CANVAS,
         THEME_GALLERY_WHITE,
         THEME_NORDIC_LINEN,
@@ -21,11 +25,17 @@ try:
     )
     from custom_components.frame_art_calendar.renderer import (
         CalendarRenderPayload,
+        DayWeatherForecast,
         HeaderSensorPill,
         LegendItem,
         RenderDayColumn,
         RenderEvent,
         RenderPersonRow,
+        RenderSharedRow,
+        RenderSpanningBar,
+        SharedDayCell,
+        SharedDayEntry,
+        SpotPriceSeries,
         render_calendar_image,
     )
 except ModuleNotFoundError:
@@ -35,6 +45,10 @@ except ModuleNotFoundError:
         INTEGRATION_VERSION,
         RESOLUTION_FHD,
         SCANDINAVIAN_PALETTE,
+        SHARED_CAT_HOMEWORK,
+        SHARED_CAT_OTHER,
+        SHARED_CAT_PACK,
+        SHARED_CAT_SCHEMA,
         THEME_CHARCOAL_CANVAS,
         THEME_GALLERY_WHITE,
         THEME_NORDIC_LINEN,
@@ -42,11 +56,17 @@ except ModuleNotFoundError:
     )
     from custom_components.frame_art_calendar.renderer import (
         CalendarRenderPayload,
+        DayWeatherForecast,
         HeaderSensorPill,
         LegendItem,
         RenderDayColumn,
         RenderEvent,
         RenderPersonRow,
+        RenderSharedRow,
+        RenderSpanningBar,
+        SharedDayCell,
+        SharedDayEntry,
+        SpotPriceSeries,
         render_calendar_image,
     )
 
@@ -108,12 +128,23 @@ def build_showcase_payload(theme: str = THEME_WARM_SAND) -> CalendarRenderPayloa
         window[3]: "Tredje advent · Luciadagen",
     }
 
+    daily_wx = (
+        DayWeatherForecast(condition="partlycloudy", temperature=1.0, templow=-3.0),
+        DayWeatherForecast(condition="snowy", temperature=-1.0, templow=-5.0),
+        DayWeatherForecast(condition="sunny", temperature=0.0, templow=-4.0),
+        DayWeatherForecast(condition="cloudy", temperature=2.0, templow=-1.0),
+        DayWeatherForecast(condition="rainy", temperature=4.0, templow=1.0),
+        DayWeatherForecast(condition="partlycloudy", temperature=3.0, templow=-1.0),
+        DayWeatherForecast(condition="sunny", temperature=2.0, templow=-2.0),
+    )
+
     day_headers = tuple(
         RenderDayColumn(
             target_date=d,
             is_holiday=(d in holidays or d.weekday() == 6),
             holiday_label=holidays.get(d),
             nameday=namedays[idx],
+            weather=daily_wx[idx],
         )
         for idx, d in enumerate(window)
     )
@@ -132,13 +163,24 @@ def build_showcase_payload(theme: str = THEME_WARM_SAND) -> CalendarRenderPayloa
     alex_days = _empty_week()
     alex_days[window[0]][1].append(
         RenderEvent(
-            summary="Projektmöte & kvartalsplanering",
+            summary="Projektmöte",
             start=datetime(2026, 12, 10, 9, 0),
             end=datetime(2026, 12, 10, 10, 30),
             all_day=False,
             accent_colors=(c_alex,),
             calendar_labels=("Alexander",),
-            location="Kontoret",
+            time_status="past",
+        )
+    )
+    alex_days[window[0]][1].append(
+        RenderEvent(
+            summary="Budgetgenomgång",
+            start=datetime(2026, 12, 10, 14, 0),
+            end=datetime(2026, 12, 10, 15, 30),
+            all_day=False,
+            accent_colors=(c_alex,),
+            calendar_labels=("Alexander",),
+            time_status="active",
         )
     )
     alex_days[window[1]][1].append(
@@ -184,6 +226,17 @@ def build_showcase_payload(theme: str = THEME_WARM_SAND) -> CalendarRenderPayloa
             accent_colors=(c_allea,),
             calendar_labels=("Allea",),
             location="Kulturhuset",
+            time_status="next",
+        )
+    )
+    allea_days[window[0]][1].append(
+        RenderEvent(
+            summary="Kvällsrepetition hemma",
+            start=datetime(2026, 12, 10, 19, 0),
+            end=datetime(2026, 12, 10, 20, 0),
+            all_day=False,
+            accent_colors=(c_allea,),
+            calendar_labels=("Allea",),
         )
     )
     allea_days[window[3]][1].append(
@@ -326,11 +379,17 @@ def build_showcase_payload(theme: str = THEME_WARM_SAND) -> CalendarRenderPayloa
         label: str,
         color: str,
         day_map: dict[date, tuple[list[RenderEvent], list[RenderEvent]]],
+        max_events: int = 2,
     ) -> RenderPersonRow:
-        """Omvandlar en persons veckokarta till en typad RenderPersonRow."""
+        """Omvandlar en persons veckokarta till en typad RenderPersonRow.
+
+        ``max_events`` motsvarar kalenderns inställning "Max antal händelser per dag"
+        och styr både synliga händelser per ruta och radens vikt i höjdfördelningen.
+        """
         return RenderPersonRow(
             label=label,
             color=color,
+            max_events=max_events,
             day_cells=tuple(
                 RenderDayColumn(
                     target_date=d,
@@ -341,12 +400,144 @@ def build_showcase_payload(theme: str = THEME_WARM_SAND) -> CalendarRenderPayloa
             ),
         )
 
+    # Olika max per kalender så att den viktade radhöjden + flerdagarsband syns
+    alex_row = _to_person_row("Alexander", c_alex, alex_days, max_events=3)
+    alex_row_with_span = RenderPersonRow(
+        label=alex_row.label,
+        color=alex_row.color,
+        day_cells=alex_row.day_cells,
+        max_events=alex_row.max_events,
+        spanning_bars=(
+            RenderSpanningBar(
+                summary="Konferens i Göteborg",
+                start_col=3,
+                end_col=5,
+                color=c_alex,
+            ),
+        ),
+    )
     person_rows = (
-        _to_person_row("Vincent", c_vincent, vincent_days),
-        _to_person_row("Lina", c_lina, lina_days),
-        _to_person_row("Alexander", c_alex, alex_days),
-        _to_person_row("Vera", c_vera, vera_days),
-        _to_person_row("Allea", c_allea, allea_days),
+        _to_person_row("Vincent", c_vincent, vincent_days, max_events=1),
+        _to_person_row("Lina", c_lina, lina_days, max_events=3),
+        alex_row_with_span,
+        _to_person_row("Vera", c_vera, vera_days, max_events=2),
+        _to_person_row("Allea", c_allea, allea_days, max_events=1),
+    )
+
+    # Neutral rad "Gemensam" längst ner för schema, läxor, ta med & övrigt
+    shared_row = RenderSharedRow(
+        label="Gemensam",
+        max_events=4,
+        day_cells=(
+            SharedDayCell(
+                target_date=window[0],
+                entries=(
+                    SharedDayEntry(
+                        category=SHARED_CAT_SCHEMA,
+                        names=("Vera", "Vincent"),
+                        text="Skola",
+                        time_label="08:10–14:30",
+                    ),
+                    SharedDayEntry(
+                        category=SHARED_CAT_HOMEWORK,
+                        names=("Vera",),
+                        text="Glosor kap. 3",
+                    ),
+                    SharedDayEntry(
+                        category=SHARED_CAT_PACK,
+                        names=(),
+                        text="Matsäck till skogen",
+                    ),
+                ),
+            ),
+            SharedDayCell(
+                target_date=window[1],
+                entries=(
+                    SharedDayEntry(
+                        category=SHARED_CAT_SCHEMA,
+                        names=("Vera", "Vincent"),
+                        text="Skola",
+                        time_label="08:10–13:40",
+                    ),
+                    SharedDayEntry(
+                        category=SHARED_CAT_OTHER,
+                        names=(),
+                        text="Lämna biblioteksböcker",
+                    ),
+                ),
+            ),
+            SharedDayCell(target_date=window[2], entries=()),
+            SharedDayCell(
+                target_date=window[3], entries=(), hidden_schema_for_holiday=True
+            ),
+            SharedDayCell(
+                target_date=window[4],
+                entries=(
+                    SharedDayEntry(
+                        category=SHARED_CAT_SCHEMA,
+                        names=("Vera", "Vincent"),
+                        text="Skola",
+                        time_label="08:10–14:30",
+                    ),
+                    SharedDayEntry(
+                        category=SHARED_CAT_PACK,
+                        names=("Vincent",),
+                        text="Gympakläder",
+                    ),
+                ),
+            ),
+            SharedDayCell(
+                target_date=window[5],
+                entries=(
+                    SharedDayEntry(
+                        category=SHARED_CAT_SCHEMA,
+                        names=("Vera",),
+                        text="Skola",
+                        time_label="08:10–14:30",
+                    ),
+                ),
+            ),
+            SharedDayCell(target_date=window[6], entries=()),
+        ),
+    )
+
+    # Realistisk svensk 96-kvarts elpriskurva för bottengrafen (öre/kWh)
+    hourly_base = (
+        42,
+        38,
+        35,
+        33,
+        36,
+        48,
+        76,
+        118,
+        146,
+        134,
+        112,
+        96,
+        88,
+        84,
+        82,
+        92,
+        128,
+        168,
+        174,
+        152,
+        124,
+        98,
+        72,
+        54,
+    )
+    quarter_vals = tuple(
+        float(hourly_base[h] + ((q - 1.5) * 2.5)) for h in range(24) for q in range(4)
+    )
+    spot_price_series = SpotPriceSeries(
+        values=quarter_vals,
+        unit="öre/kWh",
+        current_index=14 * 4 + 2,
+        is_quarterly=True,
+        label="Elpris",
+        current_value=84.0,
     )
 
     legend_items = (
@@ -415,12 +606,13 @@ def build_showcase_payload(theme: str = THEME_WARM_SAND) -> CalendarRenderPayloa
         rendered_at=rendered_at,
         days=day_headers,
         person_rows=person_rows,
+        shared_row=shared_row,
+        spot_price_series=spot_price_series,
         resolution=RESOLUTION_FHD,
         theme=theme,
         font_scale=FONT_SCALE_NORMAL,
         language="sv",
         show_week_numbers=True,
-        max_events_per_day=8,
         show_seasonal_santa=True,
         nameday_today=namedays[0],
         legend_items=legend_items,

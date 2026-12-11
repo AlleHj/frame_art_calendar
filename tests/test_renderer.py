@@ -306,7 +306,6 @@ def _build_swedish_family_payload(
         font_scale=font_scale,
         language=language,
         show_week_numbers=True,
-        max_events_per_day=8,
         nameday_today="Värnlösa barns dag",
         legend_items=tuple(family),
         sensor_pills=pills,

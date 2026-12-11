@@ -120,12 +120,13 @@ async def test_all_five_entities_and_device_registration(
         assert devices[0].name == "Väggkalender Köket"
 
         entries_for_cfg = er.async_entries_for_config_entry(ent_reg, entry.entry_id)
-        assert len(entries_for_cfg) == 5
+        assert len(entries_for_cfg) == 6
 
         by_unique = {item.unique_id: item.entity_id for item in entries_for_cfg}
         btn_id = by_unique[f"{entry.entry_id}_refresh"]
         auto_sw_id = by_unique[f"{entry.entry_id}_auto_sync"]
         art_sw_id = by_unique[f"{entry.entry_id}_art_mode"]
+        assert f"{entry.entry_id}_guest_mode" in by_unique
         status_id = by_unique[f"{entry.entry_id}_status"]
         img_id = by_unique[f"{entry.entry_id}_preview"]
 
